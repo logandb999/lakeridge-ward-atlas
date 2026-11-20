@@ -1,3 +1,4 @@
+import { PropertyDetailSheet } from './components/PropertyDetailSheet';
 import { AffiliationControls } from './components/AffiliationControls';
 import { missingResidentialHomes } from './lib/residentialCoverage';
 import { WARD_RESIDENTIAL_ADDRESSES, RESIDENTIAL_INVENTORY_INFO } from './data/wardResidentialAddresses';
@@ -30,7 +31,9 @@ import {
   ChevronDown,
   Layers,
   Info,
-  Plus
+  Plus,
+  Maximize2,
+  Minimize2
 } from 'lucide-react';
 
 const GOOGLE_MAPS_API_KEY = import.meta.env.VITE_GOOGLE_MAPS_API_KEY || '';
@@ -66,6 +69,15 @@ export default function App() {
   const [selectedPropertyId, setSelectedPropertyId] = useState<string | null>(null);
   const [currentView, setCurrentView] = useState<'map' | 'follow_ups' | 'directory' | 'admin' | 'household_review'>(() => new URLSearchParams(window.location.search).get('review') === 'households' ? 'household_review' : 'map');
   const [reviewLocations, setReviewLocations] = useState(false);
+  const [isMapExpanded, setIsMapExpanded] = useState(false);
+  useEffect(() => {
+    if (!isMapExpanded) return;
+    const handleEscape = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') setIsMapExpanded(false);
+    };
+    window.addEventListener('keydown', handleEscape);
+    return () => window.removeEventListener('keydown', handleEscape);
+  }, [isMapExpanded]);
   const [householdReviewDirty, setHouseholdReviewDirty] = useState(false);
   const canLeaveHouseholdReview = () => !householdReviewDirty || window.confirm('Discard the unsaved household review changes?');
   const currentUser: UserAccount = {
@@ -234,7 +246,7 @@ export default function App() {
 
   return (
     <>
-      <div className="app-shell flex flex-col w-full bg-slate-100 dark:bg-slate-950 text-slate-900 dark:text-slate-100 font-sans antialiased overflow-hidden">
+      <div className={`app-shell ${isMapExpanded ? 'map-expanded' : ''} flex flex-col w-full bg-slate-100 dark:bg-slate-950 text-slate-900 dark:text-slate-100 font-sans antialiased overflow-hidden`}>
         {/* Google Maps Quota Exceeded In-App Banner */}
         {quotaExceeded && (
           <div className="bg-amber-50 border-b border-amber-200 text-amber-900 px-4 py-2.5 text-xs md:text-sm text-center sticky top-0 z-50 shadow-sm">
@@ -266,7 +278,7 @@ export default function App() {
             </div>
           </div>
         )}
-        {sync.access === 'ready' && (
+        {sync.access === 'ready' && !isMapExpanded && (
           <div role="status" aria-live="polite" className="shrink-0 border-b border-slate-200 bg-white px-4 py-2 text-xs sm:text-sm dark:border-slate-800 dark:bg-slate-900 flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
             <span>{sync.status === 'saving' ? 'Saving… Keep this page open.' : sync.status === 'loading' ? 'Loading latest records…' : sync.status === 'saved' ? 'Saved to shared database' : 'Changes have not been saved'}</span>
             <div className="flex flex-wrap items-center justify-end gap-3">
@@ -292,12 +304,14 @@ export default function App() {
           </div>
         )}
         <div className="contents" inert={sync.access !== 'ready' || ['error', 'conflict', 'loading'].includes(sync.status)}>
+        <div className="contents" data-map-chrome>
         <Header
           darkMode={darkMode}
           onToggleTheme={() => setDarkMode(value => !value)}
           currentView={currentView === 'admin' || currentView === 'household_review' ? 'map' : currentView}
           onViewChange={view => {
             if (!canLeaveHouseholdReview()) return;
+            setIsMapExpanded(false);
             setCurrentView(view);
             setReviewLocations(false);
           }}
@@ -320,6 +334,7 @@ export default function App() {
         {(currentView === 'map' || currentView === 'directory') && !reviewLocations && <div role="note" className="shrink-0 border-b border-sky-200 bg-sky-50 px-4 py-2 text-xs text-sky-900 dark:border-sky-900 dark:bg-sky-950 dark:text-sky-100">
           Includes {publicHomes.length} public residential address pins without Atlas records. Names, occupancy, and affiliation are unverified. The ward outline is traced from your screenshot; edge homes are flagged for review.
         </div>}
+        </div>
         {/* Main Viewport Workspace */}
         <main className="flex-1 min-h-0 min-w-0 relative overflow-hidden flex flex-col">
           {currentView === 'household_review' && (canReviewLocations(sync.user) ? <React.Suspense fallback={<p className="p-6" role="status">Loading household review…</p>}><HouseholdReview apiKey={GOOGLE_MAPS_API_KEY} colorScheme={colorScheme} onDirtyChange={setHouseholdReviewDirty} /></React.Suspense> : <p className="p-6">Household review is restricted to the designated reviewer.</p>)}
@@ -331,7 +346,7 @@ export default function App() {
               {/* Left/Center: Prominent Interactive Map Area */}
               <div className="flex-1 min-h-0 min-w-0 relative overflow-hidden flex flex-col">
                 {/* Mobile Quick Filter Header */}
-                <div className="lg:hidden shrink-0 p-2.5 bg-white/95 dark:bg-slate-900/95 backdrop-blur-md border-b border-slate-200 dark:border-slate-800 z-10 flex items-center gap-2">
+                <div data-map-chrome className="lg:hidden shrink-0 p-2.5 bg-white/95 dark:bg-slate-900/95 backdrop-blur-md border-b border-slate-200 dark:border-slate-800 z-10 flex items-center gap-2">
                   <div className="relative min-w-0 flex-1">
                     <Search className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
                     <input
@@ -367,7 +382,7 @@ export default function App() {
                 </div>
 
                 {/* Mobile Filter Drawer Dropdown */}
-                {mobileFilterOpen && (
+                {mobileFilterOpen && !isMapExpanded && (
                   <div className="lg:hidden shrink-0 max-h-[40%] overflow-y-auto p-3 bg-white dark:bg-slate-900 border-b border-slate-200 dark:border-slate-800 z-10 text-xs space-y-2 animate-in slide-in-from-top duration-150">
                     <AffiliationControls filter={filter} onChange={handleFilterChange} />
                     <div className="grid grid-cols-2 gap-2">
@@ -442,11 +457,18 @@ export default function App() {
                     onToggleMapMode={() => setMapMode('google')}
                   />
                 )}
+                <button type="button" onClick={() => setIsMapExpanded(value => !value)}
+                  aria-label={isMapExpanded ? 'Restore header and footer' : 'Expand map'} aria-pressed={isMapExpanded}
+                  title={isMapExpanded ? 'Restore header and footer (Esc)' : 'Expand map'}
+                  className="absolute bottom-4 left-1/2 -translate-x-1/2 z-30 flex min-h-11 items-center gap-2 rounded-xl border border-slate-200 bg-white/95 px-3 text-xs font-semibold text-slate-700 shadow-md dark:border-slate-800 dark:bg-slate-900/95 dark:text-slate-200">
+                  {isMapExpanded ? <Minimize2 className="h-4 w-4" aria-hidden="true" /> : <Maximize2 className="h-4 w-4" aria-hidden="true" />}
+                  {isMapExpanded ? 'Restore layout' : 'Expand map'}
+                </button>
                 </div>
               </div>
 
             {/* Desktop Side Panel: Shows Details if Property is selected, or Navigator Sidebar if none */}
-            <div className="hidden lg:block w-[400px] xl:w-[440px] h-full shrink-0">
+            <div data-map-chrome className="hidden lg:block w-[400px] xl:w-[440px] h-full shrink-0">
               {selectedProperty ? (
                 <HouseholdDetailNavigator
                   households={addressHouseholds}
@@ -475,17 +497,9 @@ export default function App() {
 
             {/* Mobile Bottom Sheet for Selected Property Details */}
             {selectedProperty && (
-              <div className="lg:hidden absolute inset-0 z-40 bg-slate-900/40 backdrop-blur-xs flex flex-col justify-end">
-                <div
-                  className="w-full bg-white dark:bg-slate-900 rounded-t-3xl shadow-2xl border-t border-slate-200 dark:border-slate-800 flex flex-col max-h-full overflow-hidden animate-in slide-in-from-bottom duration-200"
-                  onClick={e => e.stopPropagation()}
-                >
-                  {/* Drag Handle */}
-                  <div className="w-12 h-1.5 bg-slate-300 dark:bg-slate-700 rounded-full mx-auto my-2.5 shrink-0" />
-
-                  {/* Body Content */}
-                  <div className="flex-1 overflow-y-auto">
+              <PropertyDetailSheet className={isMapExpanded ? '' : 'lg:hidden'} onClose={() => setSelectedPropertyId(null)}>
                     <HouseholdDetailNavigator
+                      showBackButton={false}
                       households={addressHouseholds}
                       onSelectHousehold={setSelectedPropertyId}
                       property={selectedProperty}
@@ -499,9 +513,7 @@ export default function App() {
                       onUpdateNotes={handleUpdateNotes}
                   onUpdateMember={handleUpdateMember}
                     />
-                  </div>
-                </div>
-              </div>
+              </PropertyDetailSheet>
             )}
           </div>
         )}
@@ -531,7 +543,7 @@ export default function App() {
       </main>
 
       {/* Mobile Bottom Navigation Tab Bar (Thumb Zone) */}
-      <nav className="mobile-navigation lg:hidden shrink-0 z-40 bg-white/95 dark:bg-slate-900/95 backdrop-blur-md border-t border-slate-200 dark:border-slate-800 flex items-center justify-around px-2">
+      <nav data-map-chrome className="mobile-navigation lg:hidden shrink-0 z-40 bg-white/95 dark:bg-slate-900/95 backdrop-blur-md border-t border-slate-200 dark:border-slate-800 flex items-center justify-around px-2">
         <button
           onClick={() => setCurrentView('map')}
           className={`flex-1 flex flex-col items-center justify-center py-1 transition-colors ${
