@@ -57,7 +57,13 @@ export interface FollowUpItem {
   createdAt: string;
 }
 
-export type OccupantState = 'occupied' | 'new_move_in' | 'vacant' | 'transient_rental';
+export type OccupantState = 'unknown' | 'occupied' | 'new_move_in' | 'vacant' | 'transient_rental';
+
+export type HouseholdFlag = 'verify_residency' | 'apartment_needed' | 'verify_address' | 'verify_boundary' | 'shared_address' | 'reported_moved' | 'do_not_contact' | 'outside_ward';
+export interface WardMembership {
+  status: 'unknown' | 'our_ward' | 'other_ward' | 'non_member';
+  wardName?: string;
+}
 
 export interface PropertyCoordinates {
   x: number; // 0 - 1000 map svg coordinates
@@ -70,22 +76,50 @@ export interface Property {
   id: string;
   address: string;
   unit?: string;
-  zone: 'North Ridge' | 'Lakeside East' | 'Timberline' | 'Meadowview';
+  zone: 'Unassigned' | 'North Ridge' | 'Lakeside East' | 'Timberline' | 'Meadowview';
   parcelNumber: string;
-  coordinates: PropertyCoordinates;
+  coordinates?: PropertyCoordinates;
+  location?: { source: 'google_geocoding'; expiresAt: string; status: 'matched_building' | 'confirmed' | 'needs_contact'; placeId?: string; reviewId?: string; refreshedAt?: string; pendingReviewId?: string };
   occupantSummary: string;
   occupantState: OccupantState;
   accessNotes?: string;
   generalNotes?: string;
   tags: string[];
+  householdFlags?: HouseholdFlag[];
+  unknownMembers?: UnknownMember[];
+  wardMembership?: WardMembership;
+  importIdentity?: { source: string; recordId: string };
   followUps: FollowUpItem[];
   visitLogs: VisitLog[];
   updatedAt: string;
 }
 
 export interface FilterState {
+  affiliation?: 'all' | HouseholdAffiliation;
+  pinMode?: 'affiliation' | 'follow_up';
   searchQuery: string;
   status: 'all' | FollowUpStatus;
   role: WardRole;
-  zone: 'all' | 'North Ridge' | 'Lakeside East' | 'Timberline' | 'Meadowview';
+  category: 'all' | MapCategory;
 }
+
+export type HouseholdAffiliation = 'unknown' | 'our_ward' | 'spanish_ward' | 'other_ward' | 'non_member';
+
+export type MapCategory = FollowUpStatus | 'unknown_members' | 'verify_address';
+
+export interface UnknownMember {
+  sourceRow: number;
+  name: string;
+  address: string;
+  email: string;
+  phone: string;
+  confirmed: boolean;
+  notes: string;
+  assignedTo: string;
+  residencyStatus?: ResidencyStatus;
+  updatedAt?: string;
+  updatedBy?: string;
+}
+
+export type ResidencyStatus = 'needs_verification' | 'confirmed_here' | 'moved';
+export type UnknownMemberEdits = Pick<UnknownMember, 'email' | 'phone' | 'notes' | 'assignedTo'> & { residencyStatus: ResidencyStatus };

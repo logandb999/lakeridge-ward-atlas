@@ -1,4 +1,15 @@
-import React, { useEffect, useState, useMemo } from 'react';
+import { affiliationTheme, matchesAffiliation } from '../lib/householdAffiliation';
+import { WardBoundaryReference } from './WardBoundaryReference';
+import { MapLegendItems } from './MapCategoryOptions';
+import { mapCategory, mapCategoryTheme } from '../lib/mapCategories';
+import React, { useEffect, useState, useMemo, useRef } from 'react';
+import { hasMapLocation } from '../lib/propertyLocations';
+import { buildHouseholdCounts, mapPropertyLabel, type MapLabelMode } from '../lib/mapLabels';
+import { HouseholdFlags } from './HouseholdFlags';
+import { householdLabels } from '../lib/householdFlags';
+import { hasSpanishWardPin, isSpanishWardName } from '../lib/wardPins';
+import { SpanishWardPin } from './SpanishWardPin';
+import type { LocationReviewRecord, ReviewCoordinates } from '../lib/locationReview';
 import {
   Map,
   AdvancedMarker,
@@ -13,7 +24,6 @@ import {
   Clock,
   AlertTriangle,
   CheckCircle2,
-  Layers,
   Compass,
   Info,
   MapPin,
@@ -22,16 +32,35 @@ import {
 } from 'lucide-react';
 
 interface GoogleMapViewProps {
+  colorScheme: 'LIGHT' | 'DARK';
   properties: Property[];
   selectedPropertyId: string | null;
   onSelectProperty: (id: string) => void;
   filter: FilterState;
-  onToggleMapMode?: () => void;
-  mapMode: 'google' | 'vector';
+  locationReview?: {
+    locations: LocationReviewRecord[];
+    selectedId: string;
+    draft: ReviewCoordinates | null;
+    onSelect: (id: string) => void;
+    onMove: (point: ReviewCoordinates) => void;
+    readOnly?: boolean;
+    markerTitle?: (record: LocationReviewRecord) => string;
+  };
 }
 
 // 40°16'47.1"N 111°41'30.3"W
 const WARD_CENTER = { lat: 40.27975, lng: -111.69175 };
+const WARD_ZOOM = 17;
+const WARD_MAP_ID = import.meta.env.VITE_GOOGLE_MAPS_MAP_ID?.trim() || '18bca3af307d7e4888e1632b';
+
+function ReviewCamera({ point }: { point: ReviewCoordinates | null }) {
+  const map = useMap();
+  useEffect(() => {
+    if (!map || !point) return;
+    map.panTo(point); map.setZoom(19);
+  }, [map, point]);
+  return null;
+}
 
 // Controller to smoothly pan the Google Map when selectedProperty or userLocation changes
 function MapCameraController({
@@ -45,7 +74,7 @@ function MapCameraController({
 
   // If a property is selected, center on it
   useEffect(() => {
-    if (!map || !selectedProperty) return;
+    if (!map || !selectedProperty || !hasMapLocation(selectedProperty)) return;
     map.panTo({
       lat: selectedProperty.coordinates.lat,
       lng: selectedProperty.coordinates.lng,
@@ -72,11 +101,14 @@ export const GoogleMapView: React.FC<GoogleMapViewProps> = ({
   selectedPropertyId,
   onSelectProperty,
   filter,
-  onToggleMapMode,
-  mapMode,
+  locationReview,
+  colorScheme,
 }) => {
   const [hoveredProperty, setHoveredProperty] = useState<Property | null>(null);
   const [showLegend, setShowLegend] = useState(false);
+  const [labelMode, setLabelMode] = useState<MapLabelMode>('last_name');
+  const camera = useRef({ center: WARD_CENTER, zoom: WARD_ZOOM });
+  const householdCounts = useMemo(() => buildHouseholdCounts(properties), [properties]);
   const [userLocation, setUserLocation] = useState<{ lat: number; lng: number } | null>(null);
   const [isLocating, setIsLocating] = useState(false);
   const [centerTarget, setCenterTarget] = useState<{ lat: number; lng: number; zoom?: number } | null>(null);
@@ -127,6 +159,7 @@ export const GoogleMapView: React.FC<GoogleMapViewProps> = ({
 
   // Check filter match
   const matchesFilter = (property: Property): boolean => {
+    if (!matchesAffiliation(property, filter)) return false;
     const status = computePropertyStatus(property);
 
     if (filter.status !== 'all' && status !== filter.status) {
@@ -140,7 +173,7 @@ export const GoogleMapView: React.FC<GoogleMapViewProps> = ({
       if (!hasRoleTask) return false;
     }
 
-    if (filter.zone !== 'all' && property.zone !== filter.zone) {
+    if (filter.category !== 'all' && mapCategory(property) !== filter.category) {
       return false;
     }
 
@@ -149,7 +182,7 @@ export const GoogleMapView: React.FC<GoogleMapViewProps> = ({
       const addrMatch = property.address.toLowerCase().includes(q);
       const unitMatch = property.unit?.toLowerCase().includes(q);
       const occupantMatch = property.occupantSummary.toLowerCase().includes(q);
-      const tagMatch = property.tags.some(t => t.toLowerCase().includes(q));
+      const tagMatch = [...property.tags, ...householdLabels(property)].some(t => t.toLowerCase().includes(q));
       if (!addrMatch && !unitMatch && !occupantMatch && !tagMatch) return false;
     }
 
@@ -162,7 +195,7 @@ export const GoogleMapView: React.FC<GoogleMapViewProps> = ({
 
   const matchStats = useMemo(() => {
     const total = properties.length;
-    const matching = properties.filter(matchesFilter).length;
+    const matching = properties.filter(p => matchesFilter(p) && hasMapLocation(p)).length;
     return { total, matching };
   }, [properties, filter]);
 
@@ -170,9 +203,13 @@ export const GoogleMapView: React.FC<GoogleMapViewProps> = ({
     <div className="relative w-full h-full bg-slate-100 dark:bg-slate-950 overflow-hidden">
       {/* Google Maps Container */}
       <Map
-        mapId="DEMO_MAP_ID"
-        defaultCenter={WARD_CENTER}
-        defaultZoom={15}
+        mapId={WARD_MAP_ID}
+        colorScheme={colorScheme}
+        defaultCenter={camera.current.center}
+        defaultZoom={camera.current.zoom}
+        onCameraChanged={({ detail }) => { camera.current = { center: detail.center, zoom: detail.zoom }; }}
+        mapTypeId={locationReview ? 'hybrid' : 'roadmap'}
+        onClick={event => { if (locationReview?.selectedId && !locationReview.readOnly && event.detail.latLng) locationReview.onMove(event.detail.latLng); }}
         minZoom={12}
         maxZoom={20}
         gestureHandling="greedy"
@@ -187,6 +224,22 @@ export const GoogleMapView: React.FC<GoogleMapViewProps> = ({
         internalUsageAttributionIds={['gmp_mcp_codeassist_v1_aistudio']}
       >
         <MapCameraController selectedProperty={selectedProperty} centerTarget={centerTarget} />
+        {locationReview && <>
+          <ReviewCamera point={locationReview.draft} />
+          {locationReview.locations.filter(r => r.coordinates && Date.parse(r.expiresAt) > Date.now()).map(r => (
+            <AdvancedMarker key={r.id} position={r.id === locationReview.selectedId && locationReview.draft ? locationReview.draft : r.coordinates!}
+              title={`${isSpanishWardName(r.sourceWard) ? 'Spanish ward — ' : ''}${locationReview.markerTitle?.(r) ?? `${r.address} — ${r.status === 'confirmed' ? 'Confirmed' : r.status === 'needs_contact' ? 'Address verification needed' : 'Approximate'}`}`}
+              draggable={!locationReview.readOnly && r.id === locationReview.selectedId}
+              onClick={() => locationReview.onSelect(r.id)}
+              onDragEnd={event => { if (event.latLng) locationReview.onMove({ lat: event.latLng.lat(), lng: event.latLng.lng() }); }}>
+              {isSpanishWardName(r.sourceWard)
+                ? <SpanishWardPin size={r.id === locationReview.selectedId ? 40 : 32} selected={r.id === locationReview.selectedId}
+                    statusColor={r.status === 'confirmed' ? '#059669' : r.status === 'needs_contact' ? '#e11d48' : '#d97706'}
+                    label="Spanish ward household; dot shows location review status" />
+                : <Pin background={r.status === 'confirmed' ? '#059669' : r.status === 'needs_contact' ? '#e11d48' : '#d97706'} borderColor={r.id === locationReview.selectedId ? '#2563eb' : '#ffffff'} glyphColor="#ffffff" />}
+            </AdvancedMarker>
+          ))}
+        </>}
 
         {/* User Current Location Marker */}
         {userLocation && (
@@ -209,14 +262,17 @@ export const GoogleMapView: React.FC<GoogleMapViewProps> = ({
           </AdvancedMarker>
         )}
 
+        {!locationReview && <WardBoundaryReference />}
         {/* Render Advanced Markers for all properties */}
         {properties.map(property => {
           const status = computePropertyStatus(property);
-          const theme = getStatusTheme(status);
+          const categoryTheme = mapCategoryTheme(property);
+          const affiliation = affiliationTheme(property);
+          const theme = filter.pinMode === 'follow_up' ? categoryTheme : { ...categoryTheme, markerBg: affiliation.color };
           const isSelected = property.id === selectedPropertyId;
           const isMatch = matchesFilter(property);
 
-          if (!isMatch) return null;
+          if (!isMatch || !hasMapLocation(property)) return null;
 
           return (
             <AdvancedMarker
@@ -225,7 +281,7 @@ export const GoogleMapView: React.FC<GoogleMapViewProps> = ({
                 lat: property.coordinates.lat,
                 lng: property.coordinates.lng,
               }}
-              title={property.address}
+              title={`${property.address} — ${affiliation.label} — ${getStatusTheme(status).label}`}
               onClick={() => onSelectProperty(property.id)}
               zIndex={isSelected ? 100 : 10}
             >
@@ -235,13 +291,9 @@ export const GoogleMapView: React.FC<GoogleMapViewProps> = ({
                 onMouseEnter={() => setHoveredProperty(property)}
                 onMouseLeave={() => setHoveredProperty(null)}
               >
-                {/* Active Selection Glow Ring */}
-                {isSelected && (
-                  <div className="absolute -inset-2 rounded-full border-2 border-blue-500 border-dashed animate-spin-slow pointer-events-none" />
-                )}
-
                 {/* Marker Pin */}
-                <div
+                {hasSpanishWardPin(property) ? <SpanishWardPin size={isSelected ? 40 : 32} selected={isSelected}
+                  statusColor={getStatusTheme(status).markerBg} label={`Spanish ward household — ${getStatusTheme(status).label}`} /> : <div
                   className={`relative flex items-center justify-center rounded-full shadow-lg border-2 border-white text-white ${
                     isSelected ? 'w-10 h-10 ring-4 ring-blue-500/30' : 'w-8 h-8'
                   }`}
@@ -252,11 +304,11 @@ export const GoogleMapView: React.FC<GoogleMapViewProps> = ({
                   {status === 'scheduled' && <Clock className="w-4 h-4" />}
                   {status === 'completed' && <CheckCircle2 className="w-4 h-4" />}
                   {status === 'no_action' && <Home className="w-4 h-4" />}
-                </div>
+                </div>}
 
                 {/* Address Chip Tag underneath */}
                 <div className="absolute top-full left-1/2 -translate-x-1/2 mt-1 px-1.5 py-0.5 rounded bg-slate-900/90 text-white text-[10px] font-bold whitespace-nowrap shadow-md pointer-events-none border border-slate-700">
-                  {property.address.split(' ')[0]} {property.unit ? `(${property.unit.split(' ')[1] || property.unit})` : ''}
+                  {mapPropertyLabel(property, labelMode, householdCounts)}
                 </div>
               </div>
             </AdvancedMarker>
@@ -264,7 +316,7 @@ export const GoogleMapView: React.FC<GoogleMapViewProps> = ({
         })}
 
         {/* InfoWindow for Selected Property */}
-        {selectedProperty && (
+        {selectedProperty && hasMapLocation(selectedProperty) && (
           <InfoWindow
             position={{
               lat: selectedProperty.coordinates.lat,
@@ -284,8 +336,9 @@ export const GoogleMapView: React.FC<GoogleMapViewProps> = ({
                 </span>
               </div>
               <p className="text-slate-600 text-[11px] line-clamp-2 mb-1.5">
-                {selectedProperty.occupantSummary}
+                {selectedProperty.occupantSummary || 'Household name unknown'}
               </p>
+              <HouseholdFlags property={selectedProperty} />
               {selectedProperty.accessNotes && (
                 <p className="text-[10px] text-amber-700 italic line-clamp-1 mb-1">
                   Access: {selectedProperty.accessNotes}
@@ -302,7 +355,7 @@ export const GoogleMapView: React.FC<GoogleMapViewProps> = ({
 
       {/* Floating Notification Toast */}
       {locationToast && (
-        <div className="absolute top-16 left-1/2 -translate-x-1/2 z-30 pointer-events-none animate-in fade-in slide-in-from-top-2 duration-150">
+        <div className="absolute bottom-16 left-1/2 -translate-x-1/2 z-30 pointer-events-none animate-in fade-in slide-in-from-top-2 duration-150">
           <div className="bg-slate-900/90 text-white text-xs font-medium px-3.5 py-1.5 rounded-full shadow-lg border border-slate-700 flex items-center gap-1.5">
             <Navigation className="w-3.5 h-3.5 text-blue-400" />
             <span>{locationToast}</span>
@@ -310,75 +363,74 @@ export const GoogleMapView: React.FC<GoogleMapViewProps> = ({
         </div>
       )}
 
-      {/* Floating Top Left Match Banner */}
-      <div className="absolute top-4 left-4 z-20 pointer-events-auto">
-        <div className="bg-white/95 dark:bg-slate-900/95 backdrop-blur-md rounded-xl shadow-md border border-slate-200 dark:border-slate-800 px-3.5 py-2 flex items-center gap-2.5 text-xs">
-          <div className="flex items-center gap-1.5 font-bold text-slate-900 dark:text-white">
-            <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse" />
-            <span>Google Maps Live</span>
+      <div className="pointer-events-none absolute left-4 right-14 top-4 z-20 flex flex-wrap items-start justify-between gap-2">
+        <div className="pointer-events-auto max-w-full">
+          <div className="bg-white/95 dark:bg-slate-900/95 backdrop-blur-md rounded-xl shadow-md border border-slate-200 dark:border-slate-800 px-3.5 py-2 flex items-center gap-2.5 text-xs">
+            <div className="flex items-center gap-1.5 font-bold text-slate-900 dark:text-white">
+              <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse" />
+              <span>{locationReview ? 'Location Review' : 'Google Maps Live'}</span>
+            </div>
+            <span className="text-slate-300 dark:text-slate-700">|</span>
+            <span className="text-slate-600 dark:text-slate-400">
+              {locationReview ? `${locationReview.locations.length} review records` : <><strong className="text-slate-900 dark:text-white tabular-nums">{matchStats.matching}</strong> of {matchStats.total} addresses shown</>}
+            </span>
           </div>
-          <span className="text-slate-300 dark:text-slate-700">|</span>
-          <span className="text-slate-600 dark:text-slate-400">
-            <strong className="text-slate-900 dark:text-white tabular-nums">{matchStats.matching}</strong> of {matchStats.total} addresses shown
-          </span>
         </div>
-      </div>
 
-      {/* Floating Controls (Top Right: Locate Me, Recenter Ward, Map Switcher, Legend) */}
-      <div className="absolute top-4 right-14 z-20 flex items-center gap-2 pointer-events-auto">
-        {/* Locate My Location Button */}
-        <button
-          onClick={() => handleRequestLocation(false)}
-          disabled={isLocating}
-          className={`px-3 py-2 bg-white/95 dark:bg-slate-900/95 backdrop-blur-md rounded-xl shadow-md border border-slate-200 dark:border-slate-800 text-xs font-semibold flex items-center gap-1.5 transition-colors ${
-            userLocation
-              ? 'text-blue-600 dark:text-blue-400 hover:bg-blue-50 dark:hover:bg-blue-950/40'
-              : 'text-slate-700 dark:text-slate-200 hover:text-blue-600 dark:hover:text-blue-400'
-          }`}
-          title="Center on my current location"
-          aria-label="Locate me"
-        >
-          {isLocating ? (
-            <Loader2 className="w-4 h-4 animate-spin text-blue-600" />
-          ) : (
-            <Navigation className={`w-4 h-4 ${userLocation ? 'fill-blue-600 text-blue-600 dark:fill-blue-400 dark:text-blue-400' : ''}`} />
-          )}
-          <span className="hidden sm:inline">My Location</span>
-        </button>
-
-        {/* Recenter Ward Button */}
-        <button
-          onClick={() => setCenterTarget({ ...WARD_CENTER, zoom: 15 })}
-          className="px-3 py-2 bg-white/95 dark:bg-slate-900/95 backdrop-blur-md rounded-xl shadow-md border border-slate-200 dark:border-slate-800 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:text-blue-600 dark:hover:text-blue-400 flex items-center gap-1.5 transition-colors"
-          title="Recenter on Lakeridge Ward"
-          aria-label="Recenter on Lakeridge Ward"
-        >
-          <Compass className="w-4 h-4 text-slate-500" />
-          <span className="hidden sm:inline">Ward Center</span>
-        </button>
-
-        {/* Toggle between Google Maps & Ward GIS Vector */}
-        {onToggleMapMode && (
+        <div className="pointer-events-auto ml-auto flex max-w-full flex-wrap items-center justify-end gap-2">
+          {/* Locate My Location Button */}
           <button
-            onClick={onToggleMapMode}
-            className="px-3 py-2 bg-white/95 dark:bg-slate-900/95 backdrop-blur-md rounded-xl shadow-md border border-slate-200 dark:border-slate-800 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:text-blue-600 dark:hover:text-blue-400 flex items-center gap-1.5 transition-colors"
-            title="Switch to Ward GIS Vector Map"
+            onClick={() => handleRequestLocation(false)}
+            disabled={isLocating}
+            className={`px-3 py-2 bg-white/95 dark:bg-slate-900/95 backdrop-blur-md rounded-xl shadow-md border border-slate-200 dark:border-slate-800 text-xs font-semibold flex items-center gap-1.5 transition-colors ${
+              userLocation
+                ? 'text-blue-600 dark:text-blue-400 hover:bg-blue-50 dark:hover:bg-blue-950/40'
+                : 'text-slate-700 dark:text-slate-200 hover:text-blue-600 dark:hover:text-blue-400'
+            }`}
+            title="Center on my current location"
+            aria-label="Locate me"
           >
-            <Layers className="w-4 h-4 text-blue-600 dark:text-blue-400" />
-            <span>GIS View</span>
+            {isLocating ? (
+              <Loader2 className="w-4 h-4 animate-spin text-blue-600" />
+            ) : (
+              <Navigation className={`w-4 h-4 ${userLocation ? 'fill-blue-600 text-blue-600 dark:fill-blue-400 dark:text-blue-400' : ''}`} />
+            )}
+            <span className="hidden sm:inline">My Location</span>
           </button>
-        )}
 
-        <button
-          onClick={() => setShowLegend(!showLegend)}
-          className={`w-9 h-9 bg-white/95 dark:bg-slate-900/95 backdrop-blur-md rounded-xl shadow-md border border-slate-200 dark:border-slate-800 flex items-center justify-center transition-colors ${
-            showLegend ? 'text-blue-600 border-blue-400' : 'text-slate-700 dark:text-slate-200'
-          }`}
-          title="Atlas Legend"
-          aria-label="Atlas Legend"
-        >
-          <Info className="w-4 h-4" />
-        </button>
+          {/* Recenter Ward Button */}
+          <button
+            onClick={() => setCenterTarget({ ...WARD_CENTER, zoom: WARD_ZOOM })}
+            className="px-3 py-2 bg-white/95 dark:bg-slate-900/95 backdrop-blur-md rounded-xl shadow-md border border-slate-200 dark:border-slate-800 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:text-blue-600 dark:hover:text-blue-400 flex items-center gap-1.5 transition-colors"
+            title="Recenter on Lakeridge Ward"
+            aria-label="Recenter on Lakeridge Ward"
+          >
+            <Compass className="w-4 h-4 text-slate-500" />
+            <span className="hidden sm:inline">Ward Center</span>
+          </button>
+
+          {!locationReview && <div className="shrink-0 rounded-xl border border-slate-200 bg-white/95 px-3 py-2 text-xs shadow-md backdrop-blur-md dark:border-slate-800 dark:bg-slate-900/95">
+            <label className="flex items-center gap-2 text-slate-700 dark:text-slate-200">
+              <span className="font-semibold">Pin labels</span>
+              <select aria-label="Map pin labels" value={labelMode} onChange={event => setLabelMode(event.target.value as MapLabelMode)}
+                className="rounded-md border border-slate-200 bg-white px-2 py-1 text-xs dark:border-slate-700 dark:bg-slate-900">
+                <option value="house_number">House number</option>
+                <option value="last_name">Last name</option>
+              </select>
+            </label>
+          </div>}
+
+          <button
+            onClick={() => setShowLegend(!showLegend)}
+            className={`w-9 h-9 bg-white/95 dark:bg-slate-900/95 backdrop-blur-md rounded-xl shadow-md border border-slate-200 dark:border-slate-800 flex items-center justify-center transition-colors ${
+              showLegend ? 'text-blue-600 border-blue-400' : 'text-slate-700 dark:text-slate-200'
+            }`}
+            title="Atlas Legend"
+            aria-label="Atlas Legend"
+          >
+            <Info className="w-4 h-4" />
+          </button>
+        </div>
       </div>
 
       {/* Collapsible Atlas Legend */}
@@ -394,28 +446,7 @@ export const GoogleMapView: React.FC<GoogleMapViewProps> = ({
             </button>
           </div>
 
-          <div className="space-y-1.5 text-slate-600 dark:text-slate-300">
-            <div className="flex items-center gap-2">
-              <span className="w-3 h-3 rounded-full bg-rose-600 shrink-0" />
-              <span>Overdue Follow-Up</span>
-            </div>
-            <div className="flex items-center gap-2">
-              <span className="w-3 h-3 rounded-full bg-amber-500 shrink-0" />
-              <span>Due This Week (Next 7 days)</span>
-            </div>
-            <div className="flex items-center gap-2">
-              <span className="w-3 h-3 rounded-full bg-sky-600 shrink-0" />
-              <span>Scheduled Future Visit</span>
-            </div>
-            <div className="flex items-center gap-2">
-              <span className="w-3 h-3 rounded-full bg-emerald-600 shrink-0" />
-              <span>All Tasks Completed</span>
-            </div>
-            <div className="flex items-center gap-2">
-              <span className="w-3 h-3 rounded-full bg-slate-500 shrink-0" />
-              <span>In Good Standing (No action needed)</span>
-            </div>
-          </div>
+          <MapLegendItems review={!!locationReview} pinMode={filter.pinMode} />
 
           <div className="mt-2.5 pt-2 border-t border-slate-100 dark:border-slate-800 text-[11px] text-slate-400">
             Powered by Google Maps Platform. Drag to pan, scroll to zoom, click any pin to view address details.

@@ -1,15 +1,24 @@
+import { AffiliationControls } from './components/AffiliationControls';
+import { missingResidentialHomes } from './lib/residentialCoverage';
+import { WARD_RESIDENTIAL_ADDRESSES, RESIDENTIAL_INVENTORY_INFO } from './data/wardResidentialAddresses';
+import { MapCategoryOptions } from './components/MapCategoryOptions';
 import React, { useState, useEffect, useMemo } from 'react';
 import { Property, FilterState, UserAccount, WardRole, FollowUpItem, VisitLog } from './types';
 import { storageService, computePropertyStatus, getTodayDateString, getDaysDiffFromToday } from './services/storageService';
+import { AdminPage } from './components/AdminPage';
 import { Header } from './components/Header';
 import { MapView } from './components/MapView';
 import { BudgetedGoogleMap } from './components/BudgetedGoogleMap';
 import { MapSidebar } from './components/MapSidebar';
-import { PropertyDetail } from './components/PropertyDetail';
+import { HouseholdDetailNavigator } from './components/HouseholdDetailNavigator';
+import { householdsAtAddress } from './lib/householdNavigation';
 import { FollowUpList } from './components/FollowUpList';
 import { PropertyDirectory } from './components/PropertyDirectory';
 import { LocalRunGuideModal } from './components/LocalRunGuideModal';
 import { AddPropertyModal } from './components/AddPropertyModal';
+import { LocationReview } from './components/LocationReview';
+const HouseholdReview = React.lazy(() => import('./components/HouseholdReview').then(module => ({ default: module.HouseholdReview })));
+import { canReviewLocations } from './lib/locationReview';
 import {
   MapPin,
   Clock,
@@ -27,8 +36,23 @@ import {
 const GOOGLE_MAPS_API_KEY = import.meta.env.VITE_GOOGLE_MAPS_API_KEY || '';
 
 export default function App() {
+  const [darkMode, setDarkMode] = useState(() => {
+    try {
+      return (localStorage.getItem('ward-atlas-theme') ?? localStorage.getItem('ward-atlas-map-style')) === 'DARK';
+    } catch {
+      return false;
+    }
+  });
+  const colorScheme = darkMode ? 'DARK' : 'LIGHT';
+  useEffect(() => {
+    document.documentElement.classList.toggle('dark', darkMode);
+    try { localStorage.setItem('ward-atlas-theme', colorScheme); } catch { /* Preference applies for this visit. */ }
+  }, [darkMode, colorScheme]);
+
   // Primary State
   const [properties, setProperties] = useState<Property[]>([]);
+  const publicHomes = useMemo(() => missingResidentialHomes(properties, WARD_RESIDENTIAL_ADDRESSES, RESIDENTIAL_INVENTORY_INFO.retrievedAt), [properties]);
+  const atlasProperties = useMemo(() => [...properties, ...publicHomes], [properties, publicHomes]);
   const [sync, setSync] = useState(storageService.getSyncState());
   const [today, setToday] = useState(getTodayDateString());
   const downloadUnsaved = () => {
@@ -40,9 +64,12 @@ export default function App() {
     setTimeout(() => URL.revokeObjectURL(url), 1000);
   };
   const [selectedPropertyId, setSelectedPropertyId] = useState<string | null>(null);
-  const [currentView, setCurrentView] = useState<'map' | 'follow_ups' | 'directory'>('map');
+  const [currentView, setCurrentView] = useState<'map' | 'follow_ups' | 'directory' | 'admin' | 'household_review'>(() => new URLSearchParams(window.location.search).get('review') === 'households' ? 'household_review' : 'map');
+  const [reviewLocations, setReviewLocations] = useState(false);
+  const [householdReviewDirty, setHouseholdReviewDirty] = useState(false);
+  const canLeaveHouseholdReview = () => !householdReviewDirty || window.confirm('Discard the unsaved household review changes?');
   const currentUser: UserAccount = {
-    id: sync.user?.id ?? '', name: sync.user?.name ?? '', role: 'all', roleTitle: 'Administrator',
+    id: sync.user?.id ?? '', name: sync.user?.name ?? '', role: 'all', roleTitle: sync.user?.role === 'admin' ? 'Administrator' : 'Regular user',
     avatarInitials: (sync.user?.name ?? '').split(' ').filter(Boolean).map(part => part[0]).slice(0, 2).join('').toUpperCase(),
   };
   const [authError] = useState(() => {
@@ -78,7 +105,9 @@ export default function App() {
     searchQuery: '',
     status: 'all',
     role: 'all',
-    zone: 'all',
+    category: 'all',
+    affiliation: 'all',
+    pinMode: 'affiliation',
   });
 
   // Load properties on initial mount
@@ -122,8 +151,18 @@ export default function App() {
   };
 
   // Follow-up & Visit Action Handlers
+  // Public pins become shared records on the first edit, visit, or follow-up.
+  // Opening a pin makes no database writes.
+  const ensureRecordedHome = (propertyId: string, updates: Partial<Property> = {}): string => {
+    if (storageService.getPropertyById(propertyId)) return propertyId;
+    const property = publicHomes.find(p => p.id === propertyId);
+    if (!property) throw new Error('This home is no longer available. Refresh the atlas.');
+    const created = storageService.recordPublicHome(property, updates);
+    setSelectedPropertyId(created.id);
+    return created.id;
+  };
   const handleAddFollowUp = (propertyId: string, item: Omit<FollowUpItem, 'id' | 'createdAt' | 'propertyId'>) => {
-    storageService.addFollowUp(propertyId, item);
+    storageService.addFollowUp(ensureRecordedHome(propertyId), item);
     setProperties(storageService.loadProperties());
   };
 
@@ -138,12 +177,18 @@ export default function App() {
   };
 
   const handleAddVisitLog = (propertyId: string, log: Omit<VisitLog, 'id'>) => {
-    storageService.addVisitLog(propertyId, log);
+    storageService.addVisitLog(ensureRecordedHome(propertyId), log);
     setProperties(storageService.loadProperties());
   };
 
   const handleUpdateNotes = (propertyId: string, updates: Partial<Property>) => {
-    storageService.updatePropertyNotes(propertyId, updates as any);
+    if (storageService.getPropertyById(propertyId)) storageService.updatePropertyNotes(propertyId, updates);
+    else ensureRecordedHome(propertyId, updates);
+    setProperties(storageService.loadProperties());
+  };
+
+  const handleUpdateMember = (propertyId: string, sourceRow: number, edits: import('./types').UnknownMemberEdits) => {
+    storageService.updateUnknownMember(propertyId, sourceRow, edits);
     setProperties(storageService.loadProperties());
   };
 
@@ -166,8 +211,9 @@ export default function App() {
 
   // Selected Property Object
   const selectedProperty = useMemo(() => {
-    return properties.find(p => p.id === selectedPropertyId) || null;
-  }, [properties, selectedPropertyId]);
+    return atlasProperties.find(p => p.id === selectedPropertyId) || null;
+  }, [atlasProperties, selectedPropertyId]);
+  const addressHouseholds = useMemo(() => selectedProperty ? householdsAtAddress(atlasProperties, selectedProperty) : [], [atlasProperties, selectedProperty]);
 
   // Overall Counts
   const { pendingCount, overdueCount } = useMemo(() => {
@@ -226,7 +272,7 @@ export default function App() {
             <div className="flex flex-wrap items-center justify-end gap-3">
               <span className="hidden sm:inline text-xs text-slate-500">{sync.user?.email}</span>
               <button disabled={sync.status !== 'saved'} onClick={() => void storageService.reload()} className="underline disabled:opacity-40">Refresh records</button>
-              <button disabled={sync.status !== 'saved'} onClick={() => void storageService.signOut()} className="underline disabled:opacity-40">Sign out</button>
+              <button disabled={sync.status !== 'saved'} onClick={() => { if (canLeaveHouseholdReview()) void storageService.signOut(); }} className="underline disabled:opacity-40">Sign out</button>
             </div>
           </div>
         )}
@@ -247,21 +293,40 @@ export default function App() {
         )}
         <div className="contents" inert={sync.access !== 'ready' || ['error', 'conflict', 'loading'].includes(sync.status)}>
         <Header
-          currentView={currentView}
+          darkMode={darkMode}
+          onToggleTheme={() => setDarkMode(value => !value)}
+          currentView={currentView === 'admin' || currentView === 'household_review' ? 'map' : currentView}
           onViewChange={view => {
+            if (!canLeaveHouseholdReview()) return;
             setCurrentView(view);
+            setReviewLocations(false);
           }}
           currentUser={currentUser}
           pendingCount={pendingCount}
           overdueCount={overdueCount}
-          totalProperties={properties.length}
-          onOpenGuide={() => setShowGuideModal(true)}
+          totalProperties={atlasProperties.length}
+          onOpenAdmin={sync.user?.role === 'admin' ? () => { if (canLeaveHouseholdReview()) setCurrentView('admin'); } : undefined}
+          onOpenGuide={undefined}
         />
 
+        {canReviewLocations(sync.user) && <div className="flex shrink-0 flex-wrap gap-x-5 gap-y-2 border-b border-slate-200 bg-white px-4 py-2 dark:border-slate-800 dark:bg-slate-900">
+          <button className="text-sm font-semibold text-blue-600 dark:text-blue-300" onClick={() => { if (!canLeaveHouseholdReview()) return; setCurrentView('map'); setReviewLocations(value => !value); }}>
+            {reviewLocations ? 'Back to ward map' : 'Review approximate locations (private)'}
+          </button>
+          <button aria-pressed={currentView === 'household_review'} className="text-sm font-semibold text-blue-600 dark:text-blue-300" onClick={() => { if (!canLeaveHouseholdReview()) return; setReviewLocations(false); setCurrentView(currentView === 'household_review' ? 'map' : 'household_review'); }}>
+            {currentView === 'household_review' ? 'Back to ward map' : 'Review Spanish ward households'}
+          </button>
+        </div>}
+        {(currentView === 'map' || currentView === 'directory') && !reviewLocations && <div role="note" className="shrink-0 border-b border-sky-200 bg-sky-50 px-4 py-2 text-xs text-sky-900 dark:border-sky-900 dark:bg-sky-950 dark:text-sky-100">
+          Includes {publicHomes.length} public residential address pins without Atlas records. Names, occupancy, and affiliation are unverified. The ward outline is traced from your screenshot; edge homes are flagged for review.
+        </div>}
         {/* Main Viewport Workspace */}
         <main className="flex-1 min-h-0 min-w-0 relative overflow-hidden flex flex-col">
+          {currentView === 'household_review' && (canReviewLocations(sync.user) ? <React.Suspense fallback={<p className="p-6" role="status">Loading household review…</p>}><HouseholdReview apiKey={GOOGLE_MAPS_API_KEY} colorScheme={colorScheme} onDirtyChange={setHouseholdReviewDirty} /></React.Suspense> : <p className="p-6">Household review is restricted to the designated reviewer.</p>)}
+          {currentView === 'admin' && sync.user?.role === 'admin' && <AdminPage email={sync.user.email} onOpenSetup={() => setShowGuideModal(true)} />}
           {/* --- View 1: Atlas Map (Primary Map-First Screen) --- */}
-          {currentView === 'map' && (
+          {currentView === 'map' && reviewLocations && canReviewLocations(sync.user) && <LocationReview colorScheme={colorScheme} key={sync.user!.email} apiKey={GOOGLE_MAPS_API_KEY} email={sync.user!.email} />}
+          {currentView === 'map' && !reviewLocations && (
             <div className="flex-1 min-h-0 min-w-0 flex flex-col lg:flex-row relative overflow-hidden">
               {/* Left/Center: Prominent Interactive Map Area */}
               <div className="flex-1 min-h-0 min-w-0 relative overflow-hidden flex flex-col">
@@ -281,7 +346,7 @@ export default function App() {
                   <button
                     onClick={() => setMobileFilterOpen(!mobileFilterOpen)}
                     className={`min-h-[36px] px-2.5 py-1.5 text-xs font-medium rounded-lg border flex items-center gap-1.5 transition-colors ${
-                      filter.status !== 'all' || filter.zone !== 'all' || filter.role !== 'all'
+                      (filter.affiliation && filter.affiliation !== 'all') || filter.status !== 'all' || filter.category !== 'all' || filter.role !== 'all'
                         ? 'bg-blue-50 border-blue-300 text-blue-700 dark:bg-blue-950 dark:border-blue-800 dark:text-blue-300'
                         : 'border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-300'
                     }`}
@@ -304,6 +369,7 @@ export default function App() {
                 {/* Mobile Filter Drawer Dropdown */}
                 {mobileFilterOpen && (
                   <div className="lg:hidden shrink-0 max-h-[40%] overflow-y-auto p-3 bg-white dark:bg-slate-900 border-b border-slate-200 dark:border-slate-800 z-10 text-xs space-y-2 animate-in slide-in-from-top duration-150">
+                    <AffiliationControls filter={filter} onChange={handleFilterChange} />
                     <div className="grid grid-cols-2 gap-2">
                       <div>
                         <span className="text-[10px] text-slate-500 font-medium">Status:</span>
@@ -317,22 +383,18 @@ export default function App() {
                           <option value="due_soon">Due This Week</option>
                           <option value="scheduled">Scheduled</option>
                           <option value="completed">Completed</option>
-                          <option value="no_action">In Good Standing</option>
+                          <option value="no_action">No Follow-Up Scheduled</option>
                         </select>
                       </div>
 
                       <div>
-                        <span className="text-[10px] text-slate-500 font-medium">Zone:</span>
+                        <span className="text-[10px] text-slate-500 font-medium">Map legend:</span>
                         <select
-                          value={filter.zone}
-                          onChange={e => handleFilterChange({ zone: e.target.value as any })}
+                          value={filter.category}
+                          onChange={e => handleFilterChange({ category: e.target.value as FilterState['category'] })}
                           className="w-full mt-0.5 px-2 py-1.5 rounded-lg border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-800 dark:text-slate-200"
                         >
-                          <option value="all">All Zones</option>
-                          <option value="North Ridge">North Ridge</option>
-                          <option value="Lakeside East">Lakeside East</option>
-                          <option value="Timberline">Timberline</option>
-                          <option value="Meadowview">Meadowview</option>
+                          <MapCategoryOptions />
                         </select>
                       </div>
                     </div>
@@ -340,7 +402,7 @@ export default function App() {
                     <div className="flex justify-between items-center pt-1 border-t border-slate-100 dark:border-slate-800">
                       <button
                         onClick={() => {
-                          handleFilterChange({ status: 'all', zone: 'all', role: 'all', searchQuery: '' });
+                          handleFilterChange({ status: 'all', category: 'all', role: 'all', affiliation: 'all', searchQuery: '' });
                           setMobileFilterOpen(false);
                         }}
                         className="text-[11px] text-slate-500 hover:text-slate-800 dark:hover:text-slate-200"
@@ -362,16 +424,16 @@ export default function App() {
                 {mapMode === 'google' && GOOGLE_MAPS_API_KEY && sync.access === 'ready' ? (
                   <BudgetedGoogleMap
                     apiKey={GOOGLE_MAPS_API_KEY}
-                    properties={properties}
+                    colorScheme={colorScheme}
+                    properties={atlasProperties}
                     selectedPropertyId={selectedPropertyId}
                     onSelectProperty={id => setSelectedPropertyId(id)}
                     filter={filter}
-                    mapMode={mapMode}
                     onToggleMapMode={() => setMapMode('vector')}
                   />
                 ) : (
                   <MapView
-                    properties={properties}
+                    properties={atlasProperties}
                     selectedPropertyId={selectedPropertyId}
                     onSelectProperty={id => setSelectedPropertyId(id)}
                     filter={filter}
@@ -386,7 +448,9 @@ export default function App() {
             {/* Desktop Side Panel: Shows Details if Property is selected, or Navigator Sidebar if none */}
             <div className="hidden lg:block w-[400px] xl:w-[440px] h-full shrink-0">
               {selectedProperty ? (
-                <PropertyDetail
+                <HouseholdDetailNavigator
+                  households={addressHouseholds}
+                  onSelectHousehold={setSelectedPropertyId}
                   property={selectedProperty}
                   currentRole={currentUser.role}
                   currentUserName={currentUser.name}
@@ -396,10 +460,11 @@ export default function App() {
                   onDeleteFollowUp={handleDeleteFollowUp}
                   onAddVisitLog={handleAddVisitLog}
                   onUpdateNotes={handleUpdateNotes}
+                  onUpdateMember={handleUpdateMember}
                 />
               ) : (
                 <MapSidebar
-                  properties={properties}
+                  properties={atlasProperties}
                   filter={filter}
                   onFilterChange={handleFilterChange}
                   onSelectProperty={id => setSelectedPropertyId(id)}
@@ -420,7 +485,9 @@ export default function App() {
 
                   {/* Body Content */}
                   <div className="flex-1 overflow-y-auto">
-                    <PropertyDetail
+                    <HouseholdDetailNavigator
+                      households={addressHouseholds}
+                      onSelectHousehold={setSelectedPropertyId}
                       property={selectedProperty}
                       currentRole={currentUser.role}
                       currentUserName={currentUser.name}
@@ -430,6 +497,7 @@ export default function App() {
                       onDeleteFollowUp={handleDeleteFollowUp}
                       onAddVisitLog={handleAddVisitLog}
                       onUpdateNotes={handleUpdateNotes}
+                  onUpdateMember={handleUpdateMember}
                     />
                   </div>
                 </div>
@@ -453,7 +521,8 @@ export default function App() {
         {/* --- View 3: Residential Property Directory View --- */}
         {currentView === 'directory' && (
           <PropertyDirectory
-            properties={properties}
+            onUpdateMember={handleUpdateMember}
+            properties={atlasProperties}
             onSelectProperty={id => setSelectedPropertyId(id)}
             onNavigateToMap={() => setCurrentView('map')}
             onOpenAddProperty={() => setShowAddPropertyModal(true)}
@@ -509,7 +578,7 @@ export default function App() {
 
       {/* Guide & Local Setup Modal */}
       <LocalRunGuideModal
-        isOpen={showGuideModal}
+        isOpen={showGuideModal && sync.user?.role === 'admin'}
         onClose={() => setShowGuideModal(false)}
         onClearAll={handleClearAll}
         onLoadSampleData={handleLoadSampleData}

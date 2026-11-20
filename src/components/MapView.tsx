@@ -1,3 +1,10 @@
+import { isPublicAddressProperty } from '../lib/residentialCoverage';
+import { affiliationTheme, matchesAffiliation } from '../lib/householdAffiliation';
+import { MapLegendItems } from './MapCategoryOptions';
+import { mapCategory, mapCategoryTheme } from '../lib/mapCategories';
+import { hasSpanishWardPin } from '../lib/wardPins';
+import { SpanishWardPin } from './SpanishWardPin';
+import { hasMapLocation } from '../lib/propertyLocations';
 import React, { useState, useRef, useEffect, useMemo } from 'react';
 import { Property, FollowUpStatus, FilterState } from '../types';
 import { computePropertyStatus, getStatusTheme, formatDueDateLabel } from '../services/storageService';
@@ -47,7 +54,7 @@ export const MapView: React.FC<MapViewProps> = ({
   useEffect(() => {
     if (selectedPropertyId && containerRef.current) {
       const selected = properties.find(p => p.id === selectedPropertyId);
-      if (selected) {
+      if (selected && !selected.location && !isPublicAddressProperty(selected) && hasMapLocation(selected)) {
         // Map viewBox is 1000 x 800
         const targetX = (500 - selected.coordinates.x) * scale;
         const targetY = (400 - selected.coordinates.y) * scale;
@@ -109,6 +116,8 @@ export const MapView: React.FC<MapViewProps> = ({
 
   // Check if a property matches the current filter
   const matchesFilter = (property: Property): boolean => {
+    if (!matchesAffiliation(property, filter)) return false;
+    if (property.location || isPublicAddressProperty(property) || !hasMapLocation(property)) return false;
     const status = computePropertyStatus(property);
 
     // Status filter
@@ -124,8 +133,8 @@ export const MapView: React.FC<MapViewProps> = ({
       if (!hasRoleTask) return false;
     }
 
-    // Zone filter
-    if (filter.zone !== 'all' && property.zone !== filter.zone) {
+    // Map legend filter
+    if (filter.category !== 'all' && mapCategory(property) !== filter.category) {
       return false;
     }
 
@@ -409,9 +418,11 @@ export const MapView: React.FC<MapViewProps> = ({
         </g>
 
         {/* --- Property Markers --- */}
-        {properties.map(property => {
+        {properties.filter(p => !p.location && !isPublicAddressProperty(p) && hasMapLocation(p)).map(property => {
           const status = computePropertyStatus(property);
-          const theme = getStatusTheme(status);
+          const categoryTheme = mapCategoryTheme(property);
+          const affiliation = affiliationTheme(property);
+          const theme = filter.pinMode === 'follow_up' ? categoryTheme : { ...categoryTheme, markerBg: affiliation.color };
           const isSelected = property.id === selectedPropertyId;
           const isMatch = matchesFilter(property);
           const { x, y } = property.coordinates;
@@ -432,30 +443,19 @@ export const MapView: React.FC<MapViewProps> = ({
               onMouseEnter={() => setHoveredProperty(property)}
               onMouseLeave={() => setHoveredProperty(null)}
             >
+              <title>{property.address} — {affiliation.label} — {getStatusTheme(status).label}</title>
               {/* Selected Focus Halo */}
               {isSelected && (
-                <>
-                  <circle
-                    r="24"
-                    fill="none"
-                    stroke="#2563eb"
-                    strokeWidth="2.5"
-                    strokeDasharray="4 3"
-                    className="animate-spin-slow"
-                  />
-                  <circle
-                    r="30"
-                    fill="#3b82f6"
-                    opacity="0.15"
-                  />
-                </>
+                <circle r="30" fill="#3b82f6" opacity="0.15" />
               )}
 
               {/* Marker Teardrop / Pin Base */}
               <g filter={isSelected ? 'url(#selectedGlow)' : 'url(#markerShadow)'}>
+                {hasSpanishWardPin(property) ? <SpanishWardPin x={-20} y={-38} size={40} selected={isSelected}
+                  statusColor={getStatusTheme(status).markerBg} label={`Spanish ward household — ${getStatusTheme(status).label}`} /> : <>
                 {/* Pin body */}
-                <path
-                  d="M 0,0 C -14,-14 -14,-32 0,-36 C 14,-32 14,-14 0,0 Z"
+                <circle
+                  cx="0" cy="-20" r="16"
                   fill={theme.markerBg}
                   stroke="#ffffff"
                   strokeWidth="2"
@@ -491,6 +491,7 @@ export const MapView: React.FC<MapViewProps> = ({
                 {status === 'completed' && (
                   <path d="M -2.5,-22 L -0.5,-20 L 3,-24" stroke={theme.markerBg} strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" fill="none" />
                 )}
+                </>}
               </g>
 
               {/* House Number / Short Street Micro Tag */}
@@ -535,13 +536,13 @@ export const MapView: React.FC<MapViewProps> = ({
               <span className="font-semibold text-slate-900 dark:text-white truncate">
                 {hoveredProperty.address}
               </span>
-              <span className={`text-[10px] font-medium px-2 py-0.5 rounded ${getStatusTheme(computePropertyStatus(hoveredProperty)).badgeBg}`}>
-                {getStatusTheme(computePropertyStatus(hoveredProperty)).label}
+              <span className={`text-[10px] font-medium px-2 py-0.5 rounded ${mapCategoryTheme(hoveredProperty).badgeBg}`}>
+                {mapCategoryTheme(hoveredProperty).label}
               </span>
             </div>
 
             <p className="text-slate-600 dark:text-slate-300 text-[11px] line-clamp-1 mb-2">
-              {hoveredProperty.occupantSummary}
+              {hoveredProperty.occupantSummary || 'Household name unknown'}
             </p>
 
             {hoveredProperty.followUps.filter(f => f.status === 'pending').length > 0 ? (
@@ -659,28 +660,7 @@ export const MapView: React.FC<MapViewProps> = ({
             </button>
           </div>
 
-          <div className="space-y-1.5 text-slate-600 dark:text-slate-300">
-            <div className="flex items-center gap-2">
-              <span className="w-3 h-3 rounded-full bg-rose-600 shrink-0" />
-              <span>Overdue Follow-Up</span>
-            </div>
-            <div className="flex items-center gap-2">
-              <span className="w-3 h-3 rounded-full bg-amber-500 shrink-0" />
-              <span>Due This Week (Next 7 days)</span>
-            </div>
-            <div className="flex items-center gap-2">
-              <span className="w-3 h-3 rounded-full bg-sky-600 shrink-0" />
-              <span>Scheduled Future Visit</span>
-            </div>
-            <div className="flex items-center gap-2">
-              <span className="w-3 h-3 rounded-full bg-emerald-600 shrink-0" />
-              <span>All Tasks Completed</span>
-            </div>
-            <div className="flex items-center gap-2">
-              <span className="w-3 h-3 rounded-full bg-slate-500 shrink-0" />
-              <span>In Good Standing (No action needed)</span>
-            </div>
-          </div>
+          <MapLegendItems pinMode={filter.pinMode} />
 
           <div className="mt-3 pt-2 border-t border-slate-100 dark:border-slate-800 text-[11px] text-slate-500">
             Drag to pan. Click any marker to view address details, contact notes, and visit history.

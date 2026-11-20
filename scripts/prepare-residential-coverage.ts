@@ -1,0 +1,68 @@
+import fs from 'node:fs/promises';
+import { createHash } from 'node:crypto';
+import { assessBoundary, type Coordinate, type ResidentialAddress } from '../src/lib/residentialCoverage';
+import { parseAddressQuery } from '../src/lib/addressMatching';
+
+const source = 'https://services1.arcgis.com/99lidPhWCzftIe9K/ArcGIS/rest/services/UtahAddressPoints/FeatureServer/0';
+const folder = '.private/residential-coverage';
+await fs.mkdir(folder, { recursive: true });
+const boundary = JSON.parse(await fs.readFile('config/ward-boundary-reference.geojson', 'utf8'));
+if (boundary.properties.status !== 'screenshot_approximation' || boundary.geometry.type !== 'Polygon') throw new Error('Expected the reviewed screenshot reference.');
+const ring = boundary.geometry.coordinates[0] as Coordinate[];
+const margin = boundary.properties.edgeReviewMeters;
+assessBoundary(ring[0], ring, margin);
+const cachePath = `${folder}/public-address-points.json`;
+if (process.argv.includes('--fetch')) {
+  const buffer = 0.001;
+  const envelope = [Math.min(...ring.map(p => p[0])) - buffer, Math.min(...ring.map(p => p[1])) - buffer,
+    Math.max(...ring.map(p => p[0])) + buffer, Math.max(...ring.map(p => p[1])) + buffer].join(',');
+  const features: any[] = [];
+  for (let offset = 0; ; offset += 2000) {
+    const params = new URLSearchParams({ f: 'json', where: "City='OREM'", geometry: envelope, geometryType: 'esriGeometryEnvelope',
+      inSR: '4326', outSR: '4326', spatialRel: 'esriSpatialRelIntersects', returnGeometry: 'true',
+      outFields: 'UTAddPtID,FullAdd,UnitType,UnitID,City,PtType,ParcelID,LoadDate', orderByFields: 'OBJECTID', resultOffset: String(offset), resultRecordCount: '2000' });
+    const response = await fetch(`${source}/query?${params}`, { signal: AbortSignal.timeout(30000) });
+    if (!response.ok) throw new Error(`Public address service returned HTTP ${response.status}.`);
+    const data = await response.json();
+    if (data.error || !Array.isArray(data.features)) throw new Error('Invalid public address service response.');
+    features.push(...data.features);
+    if (!data.exceededTransferLimit) break;
+    if (!data.features.length || offset >= 20000) throw new Error('Public address pagination could not be verified.');
+  }
+  await fs.writeFile(cachePath, JSON.stringify({ source, retrievedAt: new Date().toISOString(), features }, null, 2));
+}
+const cache = JSON.parse(await fs.readFile(cachePath, 'utf8'));
+if (cache.source !== source || !Array.isArray(cache.features) || cache.exceededTransferLimit) throw new Error('Incomplete or unexpected public address cache.');
+const retrievedAt = cache.retrievedAt ?? (await fs.stat(cachePath)).mtime.toISOString();
+const inventory: ResidentialAddress[] = [];
+const review: unknown[] = [];
+const ids = new Set<string>();
+const exclusions = JSON.parse(await fs.readFile('config/residential-address-exclusions.json', 'utf8')) as Record<string, string>;
+for (const point of cache.features) {
+  const a = point.attributes;
+  if (!a || typeof a.UTAddPtID !== 'string' || !a.UTAddPtID || typeof a.FullAdd !== 'string' || !a.FullAdd.trim() || a.City !== 'OREM' ||
+      !Number.isFinite(point.geometry?.x) || !Number.isFinite(point.geometry?.y)) throw new Error('Invalid public address point.');
+  if (Object.hasOwn(exclusions, a.UTAddPtID)) continue;
+  const { x: lng, y: lat } = point.geometry;
+  if (lng < -114.1 || lng > -109 || lat < 37 || lat > 42.1) throw new Error('Address coordinate is outside Utah.');
+  const assessment = assessBoundary([lng, lat], ring, margin);
+  if (!assessment.inside && !assessment.boundaryReview) continue;
+  if (!assessment.inside || a.PtType !== 'Residential') {
+    review.push({ sourceId: a.UTAddPtID, address: a.FullAdd, unit: a.UnitID, lng, lat, type: a.PtType,
+      reason: !assessment.inside ? 'Outside traced line but within edge-review margin' : 'Residential use not established by address source' });
+    continue;
+  }
+  if (ids.has(a.UTAddPtID)) throw new Error('Duplicate public address identity.');
+  ids.add(a.UTAddPtID);
+  const parsed = parseAddressQuery(`${a.FullAdd}, OREM, UT`);
+  if (!parsed) throw new Error('Public address could not be parsed without guessing.');
+  inventory.push({ id: `ugrc-${createHash('sha256').update(a.UTAddPtID).digest('hex').slice(0, 24)}`, sourceId: a.UTAddPtID,
+    address: `${parsed.street}, OREM, UT`, unit: a.UnitID?.trim() ? `${a.UnitType?.trim() || 'Unit'} ${a.UnitID.trim()}` : parsed.unit ? `Unit ${parsed.unit}` : '',
+    lng, lat, boundaryReview: assessment.boundaryReview });
+}
+inventory.sort((a, b) => a.address.localeCompare(b.address, 'en', { numeric: true }) || a.unit.localeCompare(b.unit));
+const info = { source, retrievedAt, boundaryStatus: 'screenshot_approximation', edgeReviewMeters: margin,
+  residentialPoints: inventory.length, insideEdgeReview: inventory.filter(p => p.boundaryReview).length, heldForReview: review.length };
+await fs.writeFile('src/data/wardResidentialAddresses.ts', `// Generated by scripts/prepare-residential-coverage.ts. Public civic addresses only.\nimport type { Coordinate, ResidentialAddress } from '../lib/residentialCoverage';\n\nexport const RESIDENTIAL_INVENTORY_INFO = ${JSON.stringify(info, null, 2)} as const;\nexport const WARD_BOUNDARY_REFERENCE: readonly Coordinate[] = ${JSON.stringify(ring)};\nexport const WARD_RESIDENTIAL_ADDRESSES: readonly ResidentialAddress[] = ${JSON.stringify(inventory, null, 2)};\n`);
+await fs.writeFile(`${folder}/address-review.json`, JSON.stringify({ ...info, review }, null, 2));
+console.log(JSON.stringify(info));

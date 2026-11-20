@@ -1,3 +1,5 @@
+import { UnknownMemberCard, type UpdateUnknownMember } from './UnknownMemberCard';
+import { mapCategoryTheme } from '../lib/mapCategories';
 import React, { useState } from 'react';
 import { Property, WardRole, FollowUpItem, VisitLog } from '../types';
 import { computePropertyStatus, getStatusTheme, formatDueDateLabel } from '../services/storageService';
@@ -5,6 +7,8 @@ import { getRoleLabel, getRoleColor } from '../data/roles';
 import { AddFollowUpModal } from './AddFollowUpModal';
 import { LogVisitModal } from './LogVisitModal';
 import { EditPropertyNotesModal } from './EditPropertyNotesModal';
+import { HouseholdFlags } from './HouseholdFlags';
+import { isPublicAddressProperty } from '../lib/residentialCoverage';
 import {
   X,
   Plus,
@@ -34,6 +38,7 @@ interface PropertyDetailProps {
   onToggleFollowUp: (propertyId: string, followUpId: string) => void;
   onDeleteFollowUp: (propertyId: string, followUpId: string) => void;
   onAddVisitLog: (propertyId: string, log: Omit<VisitLog, 'id'>) => void;
+  onUpdateMember: UpdateUnknownMember;
   onUpdateNotes: (propertyId: string, updates: Partial<Property>) => void;
 }
 
@@ -47,6 +52,7 @@ export const PropertyDetail: React.FC<PropertyDetailProps> = ({
   onDeleteFollowUp,
   onAddVisitLog,
   onUpdateNotes,
+  onUpdateMember,
 }) => {
   const [showAddFollowUp, setShowAddFollowUp] = useState(false);
   const [showLogVisit, setShowLogVisit] = useState(false);
@@ -54,7 +60,7 @@ export const PropertyDetail: React.FC<PropertyDetailProps> = ({
   const [showCompleted, setShowCompleted] = useState(false);
 
   const status = computePropertyStatus(property);
-  const theme = getStatusTheme(status);
+  const theme = mapCategoryTheme(property);
 
   const pendingFollowUps = property.followUps.filter(f => f.status === 'pending');
   const completedFollowUps = property.followUps.filter(f => f.status === 'completed');
@@ -95,6 +101,11 @@ export const PropertyDetail: React.FC<PropertyDetailProps> = ({
           </button>
         </div>
 
+        <HouseholdFlags property={property} />
+        {isPublicAddressProperty(property) && <p className="my-3 rounded-lg bg-sky-50 p-3 text-sm text-sky-900 dark:bg-sky-950 dark:text-sky-100">
+          Public residential address. The address source does not verify residents, occupancy, or affiliation. Notes, visits, and follow-ups are saved to Atlas when recorded.
+        </p>}
+        <div className="mt-3 space-y-3">{property.unknownMembers?.map(member => <UnknownMemberCard key={member.sourceRow} property={property} member={member} onUpdateMember={onUpdateMember} />)}</div>
         {/* Quick Action Ribbon */}
         <div className="mt-4 flex items-center gap-2">
           <button
@@ -133,7 +144,7 @@ export const PropertyDetail: React.FC<PropertyDetailProps> = ({
           </div>
 
           <p className="text-sm font-semibold text-slate-900 dark:text-white mb-2">
-            {property.occupantSummary}
+            {property.occupantSummary || 'Household name unknown'}
           </p>
 
           {/* Tags */}

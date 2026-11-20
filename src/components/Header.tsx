@@ -8,20 +8,27 @@ import {
   ChevronDown,
   User,
   ShieldCheck,
-  Compass
+  Compass,
+  Moon,
+  Sun
 } from 'lucide-react';
 
 interface HeaderProps {
+  darkMode: boolean;
+  onToggleTheme: () => void;
   currentView: 'map' | 'follow_ups' | 'directory';
   onViewChange: (view: 'map' | 'follow_ups' | 'directory') => void;
   currentUser: UserAccount;
   pendingCount: number;
   overdueCount: number;
   totalProperties: number;
-  onOpenGuide: () => void;
+  onOpenGuide?: () => void;
+  onOpenAdmin?: () => void;
 }
 
 export const Header: React.FC<HeaderProps> = ({
+  darkMode,
+  onToggleTheme,
   currentView,
   onViewChange,
   currentUser,
@@ -29,6 +36,7 @@ export const Header: React.FC<HeaderProps> = ({
   overdueCount,
   totalProperties,
   onOpenGuide,
+  onOpenAdmin,
 }) => {
 
   return (
@@ -52,15 +60,6 @@ export const Header: React.FC<HeaderProps> = ({
           </div>
         </button>
 
-        {/* Demo Pill indicator */}
-        <button
-          onClick={onOpenGuide}
-          className="hidden xl:flex items-center gap-1.5 px-2.5 py-1 text-[11px] font-medium text-amber-800 dark:text-amber-300 bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-900/60 rounded-lg hover:bg-amber-100 transition-colors"
-          title="Click to view Local Setup Guide and privacy design notes"
-        >
-          <span className="w-1.5 h-1.5 rounded-full bg-amber-500" />
-          <span>Fictional Demo</span>
-        </button>
       </div>
 
       {/* Zone 2: Navigation Links (Single-Line, clean) */}
@@ -121,15 +120,27 @@ export const Header: React.FC<HeaderProps> = ({
           </div>
         </div>
 
-        {/* Local Run Guide Button */}
         <button
+          type="button"
+          onClick={onToggleTheme}
+          aria-label="Dark mode"
+          aria-pressed={darkMode}
+          title={darkMode ? 'Switch to light mode' : 'Switch to dark mode'}
+          className="grid h-9 w-9 place-items-center rounded-xl border border-slate-200 text-slate-600 hover:bg-slate-100 dark:border-slate-700 dark:text-slate-200 dark:hover:bg-slate-800"
+        >
+          {darkMode ? <Sun className="h-4 w-4" aria-hidden="true" /> : <Moon className="h-4 w-4" aria-hidden="true" />}
+        </button>
+
+        {onOpenAdmin && <button onClick={onOpenAdmin} className="rounded-xl border border-slate-200 px-3 py-2 text-xs font-semibold dark:border-slate-700">Admin</button>}
+        {/* Local Run Guide Button */}
+        {onOpenGuide && <button
           onClick={onOpenGuide}
           className="w-9 h-9 shrink-0 rounded-xl flex items-center justify-center text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 border border-slate-200 dark:border-slate-800 transition-colors"
           title="Prototype Info & Local Run Guide"
           aria-label="Help and Local Run Guide"
         >
           <Info className="w-4 h-4" />
-        </button>
+        </button>}
       </div>
     </header>
   );

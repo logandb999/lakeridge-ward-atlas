@@ -1,5 +1,6 @@
-import React, { useState } from 'react';
-import { PropertyCoordinates, OccupantState } from '../types';
+import { WardAffiliationField } from './WardAffiliationField';
+import React, { useEffect, useState } from 'react';
+import { Property, PropertyCoordinates, OccupantState, WardMembership } from '../types';
 import { X, MapPin, Home, Key, FileText, Tag, AlertTriangle } from 'lucide-react';
 
 interface AddPropertyModalProps {
@@ -9,10 +10,11 @@ interface AddPropertyModalProps {
   onSubmit: (data: {
     address: string;
     unit?: string;
-    zone: 'North Ridge' | 'Lakeside East' | 'Timberline' | 'Meadowview';
+    zone: Property['zone'];
     parcelNumber: string;
     coordinates: PropertyCoordinates;
     occupantSummary: string;
+    wardMembership: WardMembership;
     occupantState: OccupantState;
     accessNotes?: string;
     generalNotes?: string;
@@ -26,20 +28,28 @@ export const AddPropertyModal: React.FC<AddPropertyModalProps> = ({
   defaultCoords,
   onSubmit,
 }) => {
-  if (!isOpen) return null;
-
   const [address, setAddress] = useState('');
   const [unit, setUnit] = useState('');
-  const [zone, setZone] = useState<'North Ridge' | 'Lakeside East' | 'Timberline' | 'Meadowview'>('North Ridge');
-  const [parcelNumber, setParcelNumber] = useState(`LR-${Math.floor(100 + Math.random() * 900)}`);
-  const [lat, setLat] = useState(defaultCoords?.lat ? defaultCoords.lat.toFixed(5) : '40.3765');
-  const [lng, setLng] = useState(defaultCoords?.lng ? defaultCoords.lng.toFixed(5) : '-111.7575');
+  const [zone, setZone] = useState<Property['zone']>('Unassigned');
+  const [parcelNumber, setParcelNumber] = useState('');
+  const [lat, setLat] = useState(defaultCoords ? String(defaultCoords.lat) : '');
+  const [lng, setLng] = useState(defaultCoords ? String(defaultCoords.lng) : '');
   const [occupantSummary, setOccupantSummary] = useState('');
   const [occupantState, setOccupantState] = useState<OccupantState>('occupied');
   const [accessNotes, setAccessNotes] = useState('');
   const [generalNotes, setGeneralNotes] = useState('');
   const [tagsInput, setTagsInput] = useState('');
   const [error, setError] = useState<string | null>(null);
+  const [wardMembership, setWardMembership] = useState<WardMembership>({ status: 'unknown' });
+  useEffect(() => {
+    if (!isOpen) return;
+    setAddress(''); setUnit(''); setOccupantSummary(''); setOccupantState('occupied');
+    setZone('Unassigned'); setParcelNumber(''); setAccessNotes(''); setGeneralNotes(''); setTagsInput('');
+    setWardMembership({ status: 'unknown' }); setError(null);
+    setLat(defaultCoords ? String(defaultCoords.lat) : '');
+    setLng(defaultCoords ? String(defaultCoords.lng) : '');
+  }, [isOpen, defaultCoords?.lat, defaultCoords?.lng]);
+  if (!isOpen) return null;
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -48,11 +58,11 @@ export const AddPropertyModal: React.FC<AddPropertyModalProps> = ({
       return;
     }
 
-    const latitude = parseFloat(lat);
-    const longitude = parseFloat(lng);
+    const latitude = Number(lat.trim());
+    const longitude = Number(lng.trim());
 
-    if (isNaN(latitude) || isNaN(longitude)) {
-      setError('Please enter valid numeric latitude and longitude coordinates.');
+    if (!lat.trim() || !lng.trim() || !Number.isFinite(latitude) || !Number.isFinite(longitude) || Math.abs(latitude) > 90 || Math.abs(longitude) > 180) {
+      setError('Enter the home’s latitude (−90 to 90) and longitude (−180 to 180).');
       return;
     }
 
@@ -70,14 +80,15 @@ export const AddPropertyModal: React.FC<AddPropertyModalProps> = ({
       address: address.trim(),
       unit: unit.trim() || undefined,
       zone,
-      parcelNumber: parcelNumber.trim() || `LR-${Math.floor(100 + Math.random() * 900)}`,
+      parcelNumber: parcelNumber.trim(),
       coordinates: {
         x: xCoord,
         y: yCoord,
         lat: latitude,
         lng: longitude,
       },
-      occupantSummary: occupantSummary.trim() || 'Resident',
+      occupantSummary: occupantSummary.trim(),
+      wardMembership,
       occupantState,
       accessNotes: accessNotes.trim() || undefined,
       generalNotes: generalNotes.trim() || undefined,
@@ -101,7 +112,7 @@ export const AddPropertyModal: React.FC<AddPropertyModalProps> = ({
               <span>Add Residential Address</span>
             </h3>
             <p className="text-xs text-slate-500 mt-0.5">
-              Create a new physical property record in the ward atlas.
+              Add a home even when its residents’ names are unknown.
             </p>
           </div>
           <button
@@ -168,6 +179,7 @@ export const AddPropertyModal: React.FC<AddPropertyModalProps> = ({
                 <option value="Lakeside East">Lakeside East</option>
                 <option value="Timberline">Timberline</option>
                 <option value="Meadowview">Meadowview</option>
+                <option value="Unassigned">Unassigned</option>
               </select>
             </div>
           </div>
@@ -201,10 +213,12 @@ export const AddPropertyModal: React.FC<AddPropertyModalProps> = ({
             </div>
           </div>
 
+          <p className="text-xs text-slate-500">Enter coordinates for this home to place its pin accurately.</p>
+          <WardAffiliationField value={wardMembership} onChange={setWardMembership} />
           {/* Household / Occupant Summary */}
           <div>
             <label className="block text-xs font-semibold text-slate-700 dark:text-slate-200 mb-1.5">
-              Household Note / Current Occupant
+              Household name (optional)
             </label>
             <input
               type="text"

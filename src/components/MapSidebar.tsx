@@ -1,3 +1,8 @@
+import { matchesAffiliation } from '../lib/householdAffiliation';
+import { AffiliationControls } from './AffiliationControls';
+import { householdLabels } from '../lib/householdFlags';
+import { mapCategory, mapCategoryTheme } from '../lib/mapCategories';
+import { MapCategoryOptions } from './MapCategoryOptions';
 import React from 'react';
 import { Property, FilterState, WardRole } from '../types';
 import { computePropertyStatus, getStatusTheme, formatDueDateLabel } from '../services/storageService';
@@ -52,9 +57,10 @@ export const MapSidebar: React.FC<MapSidebarProps> = ({
   // Filtered properties
   const filteredList = React.useMemo(() => {
     return properties.filter(p => {
+      if (!matchesAffiliation(p, filter)) return false;
       const s = computePropertyStatus(p);
       if (filter.status !== 'all' && s !== filter.status) return false;
-      if (filter.zone !== 'all' && p.zone !== filter.zone) return false;
+      if (filter.category !== 'all' && mapCategory(p) !== filter.category) return false;
       if (filter.role !== 'all') {
         const hasRole = p.followUps.some(f => f.status === 'pending' && f.assignedRole === filter.role);
         if (!hasRole) return false;
@@ -64,7 +70,7 @@ export const MapSidebar: React.FC<MapSidebarProps> = ({
         const mAddr = p.address.toLowerCase().includes(q);
         const mUnit = p.unit?.toLowerCase().includes(q);
         const mOcc = p.occupantSummary.toLowerCase().includes(q);
-        const mTag = p.tags.some(t => t.toLowerCase().includes(q));
+        const mTag = [...p.tags, ...householdLabels(p)].some(t => t.toLowerCase().includes(q));
         if (!mAddr && !mUnit && !mOcc && !mTag) return false;
       }
       return true;
@@ -106,7 +112,8 @@ export const MapSidebar: React.FC<MapSidebarProps> = ({
           />
         </div>
 
-        {/* Secondary filters: Role & Zone */}
+        <AffiliationControls filter={filter} onChange={onFilterChange} />
+        {/* Secondary filters: role and map legend */}
         <div className="grid grid-cols-2 gap-2 text-xs">
           <div>
             <label className="block text-[11px] font-semibold text-slate-500 mb-1">
@@ -127,18 +134,14 @@ export const MapSidebar: React.FC<MapSidebarProps> = ({
 
           <div>
             <label className="block text-[11px] font-semibold text-slate-500 mb-1">
-              Filter by Zone:
+              Map legend:
             </label>
             <select
-              value={filter.zone}
-              onChange={e => onFilterChange({ zone: e.target.value as any })}
+              value={filter.category}
+              onChange={e => onFilterChange({ category: e.target.value as FilterState['category'] })}
               className="w-full px-2.5 py-1.5 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-800 dark:text-slate-200 focus:outline-none focus:ring-1 focus:ring-blue-500 truncate"
             >
-              <option value="all">All Zones</option>
-              <option value="North Ridge">North Ridge</option>
-              <option value="Lakeside East">Lakeside East</option>
-              <option value="Timberline">Timberline</option>
-              <option value="Meadowview">Meadowview</option>
+              <MapCategoryOptions />
             </select>
           </div>
         </div>
@@ -228,7 +231,7 @@ export const MapSidebar: React.FC<MapSidebarProps> = ({
         ) : (
           filteredList.map(property => {
             const status = computePropertyStatus(property);
-            const theme = getStatusTheme(status);
+            const theme = mapCategoryTheme(property);
             const pending = property.followUps.filter(f => f.status === 'pending');
 
             return (
@@ -247,7 +250,7 @@ export const MapSidebar: React.FC<MapSidebarProps> = ({
                 </div>
 
                 <p className="text-xs text-slate-600 dark:text-slate-300 line-clamp-1 mb-2">
-                  {property.occupantSummary}
+                  {property.occupantSummary || 'Household name unknown'}
                 </p>
 
                 {pending.length > 0 ? (
@@ -261,7 +264,7 @@ export const MapSidebar: React.FC<MapSidebarProps> = ({
                   </div>
                 ) : (
                   <div className="text-[10px] text-slate-400 pt-1 border-t border-slate-100 dark:border-slate-800 flex items-center justify-between">
-                    <span>In good standing</span>
+                    <span>No follow-up scheduled</span>
                     <span>{property.visitLogs.length} previous visits</span>
                   </div>
                 )}
