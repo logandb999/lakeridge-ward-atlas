@@ -72,6 +72,10 @@ export interface PropertyCoordinates {
   lng: number;
 }
 
+export interface DirectoryMove {
+  date: string; fromAddress: string; fromUnit?: string; toAddress: string; toUnit?: string;
+}
+
 export interface DirectoryEvidence {
   date: string; status: 'listed' | 'not_listed' | 'review'; members: string[]; reason: string;
 }
@@ -93,6 +97,7 @@ export interface Property {
   unknownMembers?: UnknownMember[];
   wardMembership?: WardMembership;
   directoryEvidence?: DirectoryEvidence;
+  directoryMoves?: DirectoryMove[];
   importIdentity?: { source: string; recordId: string };
   followUps: FollowUpItem[];
   visitLogs: VisitLog[];

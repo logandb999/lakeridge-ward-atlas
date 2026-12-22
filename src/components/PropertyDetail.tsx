@@ -106,6 +106,7 @@ export const PropertyDetail: React.FC<PropertyDetailProps> = ({
         </div>
 
         <HouseholdFlags property={property} />
+        {!!property.directoryMoves?.length && <section className="my-2 rounded-lg border p-3 text-sm dark:border-slate-700"><strong>Directory address changes</strong><p className="text-xs text-slate-500">Reported by the directory; actual occupancy still needs verification.</p><ul className="mt-2 space-y-2">{property.directoryMoves.map((m,i)=><li key={i} className="break-words"><span className="font-medium">{m.date}</span>: {m.fromAddress}{m.fromUnit ? ` · Apt ${m.fromUnit}` : ''} → {m.toAddress}{m.toUnit ? ` · Apt ${m.toUnit}` : ''}</li>)}</ul></section>}
         {property.directoryEvidence && <section className="my-2 rounded-lg border border-slate-200 p-3 text-sm dark:border-slate-700"><strong>Latest directory · {property.directoryEvidence.date}</strong><p>{property.directoryEvidence.reason}</p>{property.directoryEvidence.members.length > 0 && <ul className="mt-1 list-disc pl-5">{property.directoryEvidence.members.map(n=><li key={n}>{n}</li>)}</ul>}</section>}
         {isPublicAddressProperty(property) && <p className="my-3 rounded-lg bg-sky-50 p-3 text-sm text-sky-900 dark:bg-sky-950 dark:text-sky-100">
           Public residential address. The address source does not verify residents, occupancy, or affiliation. Notes, visits, and follow-ups are saved to Atlas when recorded.

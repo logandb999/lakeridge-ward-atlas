@@ -1,8 +1,8 @@
-import type { Property, DirectoryEvidence } from '../types/index';
+import type { Property, DirectoryEvidence, DirectoryMove } from '../types/index';
 
 export type DirectoryRow = { name: string; address: string };
 type Group = { key: string; streetKey: string; address: string; unit: string; members: string[] };
-type Change = { id: string; address: string; unit?: string; status: DirectoryEvidence['status']; names: string[]; reason: string };
+type Change = { id: string; address: string; unit?: string; status: DirectoryEvidence['status']; names: string[]; reason: string; kind?: 'detail_correction' | 'directory_move' };
 const normalize = (s: string) => s.normalize('NFKD').replace(/\p{M}/gu,'').toLowerCase().replace(/[^a-z0-9]+/g,' ').trim();
 const units = /(?:\s+|,\s*)(?:apt\.?|apartment|unit|#)\s*#?\s*([a-z0-9-]+)\s*$/i;
 export function addressParts(raw: string, separateUnit = '') {
@@ -66,10 +66,24 @@ function manualConflict(p: Property) {
   return p.householdFlags?.includes('reported_moved') || p.householdFlags?.includes('outside_ward') ||
     p.wardMembership?.status==='other_ward' || p.wardMembership?.status==='non_member';
 }
+function personParts(raw: string) {
+  const parts = raw.split(',');
+  // LCR exports Last, First; Atlas household labels often append spouse names with "&".
+  const words = normalize(raw).split(' ').filter(Boolean);
+  const suffixes = new Set(['jr','sr','ii','iii','iv']);
+  const full = suffixes.has(words.at(-1)??'')?words.slice(0,-1):words;
+  const surname = parts.length > 1 ? normalize(parts[0]) : full.at(-1)??'';
+  const given = (parts.length > 1 ? normalize(parts.slice(1).join(' ')).split(' ') : full.slice(0,-1)).filter(x=>x.length>=2);
+  return {surname,given};
+}
 function possibleNameMatch(p: Property,members: string[]) {
-  const words=normalize(p.occupantSummary).split(' ').filter(x=>x.length>=2);
-  if (!words.length) return false;
-  return members.some(name=>{ const tokens=normalize(name).split(' '); return words.filter(w=>tokens.includes(w)).length>=2; });
+  const prior=personParts(p.occupantSummary);
+  if(!prior.surname||!prior.given.length)return false;
+  return members.some(name=>{
+    const current=personParts(name);
+    // A common first/middle name alone must never assign an apartment or a move.
+    return current.surname===prior.surname&&!!current.given[0]&&prior.given.includes(current.given[0]);
+  });
 }
 export function planDirectoryRefresh(existing: Property[],rows: DirectoryRow[],date: string) {
   const groups=groupDirectoryRows(rows);
@@ -79,10 +93,22 @@ export function planDirectoryRefresh(existing: Property[],rows: DirectoryRow[],d
   for(const g of groups.values()) byStreet.set(g.streetKey,[...(byStreet.get(g.streetKey)??[]),g]);
   const existingKeys=new Map<string,Property[]>();
   for(const p of existing){ const k=addressParts(p.address,p.unit).key; existingKeys.set(k,[...(existingKeys.get(k)??[]),p]); }
+  const allGroups=[...groups.values()];
   const properties=existing.map(p=>{
     const a=addressParts(p.address,p.unit), group=groups.get(a.key), siblings=byStreet.get(a.streetKey)??[];
     let status: DirectoryEvidence['status']|null=null, reason='', names:string[]=[], confirmedUnit:string|undefined;
-    if(group){
+    let move: DirectoryMove|undefined;
+    const matchedGroups=allGroups.filter(g=>possibleNameMatch(p,g.members));
+    // Missing data is a detail correction, even when several households share a building
+    // and have blank units. Require an exclusive, unclaimed name match in both directions.
+    const blankPeers=existingKeys.get(a.key)??[];
+    const candidate=!a.unit&&!manualConflict(p)&&knownWard(p)&&matchedGroups.length===1 ? matchedGroups[0] : undefined;
+    const fill=candidate&&candidate.streetKey===a.streetKey&&candidate.unit&&!existingKeys.has(candidate.key)&&
+      blankPeers.filter(peer=>possibleNameMatch(peer,candidate.members)).length===1 ? candidate : undefined;
+    if(fill){
+      consumed.add(fill.key);confirmedUnit=fill.unit;names=fill.members;status='listed';
+      reason='Existing household matched at the same building; previously missing apartment supplied.';
+    } else if(group){
       consumed.add(group.key);
       const occupants=existingKeys.get(a.key)??[];
       names=group.members;
@@ -90,19 +116,32 @@ export function planDirectoryRefresh(existing: Property[],rows: DirectoryRow[],d
       else if(occupants.length>1 || !possibleNameMatch(p,names)){ status='review'; reason='Current directory names need to be matched to the household at this address.'; }
       else { status='listed'; reason='Current directory lists this household at the exact address and unit.'; }
     } else if(siblings.length && (!a.unit || siblings.some(g=>!g.unit))) {
-      const candidates = !a.unit && !manualConflict(p) && (existingKeys.get(a.key)?.length ?? 0) === 1 ? siblings.filter(g=>g.unit && !existingKeys.has(g.key) && possibleNameMatch(p,g.members)) : [];
-      if(candidates.length===1){const g=candidates[0];consumed.add(g.key);confirmedUnit=g.unit;names=g.members;status='listed';reason='Current directory uniquely matches this household and supplies its previously missing unit.';}
-      else if(knownWard(p)){status='review';reason='Building matched but an apartment is missing or ambiguous.';}
+      if(knownWard(p)){status='review';reason='Building matched but an apartment is missing or ambiguous.';}
     } else if(knownWard(p) || p.directoryEvidence?.status==='not_listed') {
       status='not_listed';reason='No member is listed at this exact address/unit in the complete directory; verify current occupants.';
     }
+    // A different known address or known apartment is not a cosmetic correction.
+    // Keep the original address record/pin; log the directory-reported change for review only
+    // when the name identifies one distinct current address. Do not log a fill of a blank unit.
+    const target=matchedGroups.length===1?matchedGroups[0]:undefined;
+    if(!fill && knownWard(p) && !manualConflict(p) && target && target.key!==a.key &&
+       (target.streetKey!==a.streetKey || (!!a.unit && !!target.unit)) &&
+       (!group || !possibleNameMatch(p,group.members)) &&
+       !siblings.some(g=>!g.unit&&possibleNameMatch(p,g.members))) {
+      const previouslyListed = p.directoryEvidence?.status==='listed' || !p.directoryEvidence;
+      const last=p.directoryMoves?.at(-1);
+      const sameTarget=last && addressParts(last.toAddress,last.toUnit).key===target.key;
+      if(previouslyListed||!sameTarget) move={date,fromAddress:p.address,fromUnit:a.unit||undefined,toAddress:target.address,toUnit:target.unit||undefined};
+      status=status==='not_listed'?'not_listed':'review';
+      reason=`Directory lists the matching household at ${target.address}${target.unit?' · Apt '+target.unit:''}. Verify this address change; preserve the original pin and history.`;
+    }
     if(!status) return p;
-    changes.push({id:p.id,address:p.address,unit:confirmedUnit??p.unit,status,names,reason});
+    changes.push({id:p.id,address:p.address,unit:confirmedUnit??p.unit,status,names,reason,...(confirmedUnit?{kind:'detail_correction' as const}:move?{kind:'directory_move' as const}:{})});
     // Directory evidence is distinct from manual membership and flags; never erase manual notes, visits, follow-ups or move reports.
-    return {...p,...(confirmedUnit?{unit:confirmedUnit}:{}),directoryEvidence:{date,status,members:names,reason}};
+    return {...p,...(confirmedUnit?{unit:confirmedUnit,householdFlags:(p.householdFlags??[]).filter(f=>f!=='apartment_needed')}:{}),...(move?{directoryMoves:[...(p.directoryMoves??[]),move]}:{}),directoryEvidence:{date,status,members:names,reason}};
   });
   const newListings=[...groups.values()].filter(g=>!consumed.has(g.key)).map(g=>{
-    const ambiguous=existing.some(p=>{const a=addressParts(p.address,p.unit);return a.streetKey===g.streetKey&&(!a.unit||!g.unit);});
+    const ambiguous=properties.some(p=>{const a=addressParts(p.address,p.unit);return a.streetKey===g.streetKey&&(!a.unit||!g.unit);});
     return {...g,ambiguous};
   });
   return {properties,changes,newListings};
