@@ -7,6 +7,10 @@
     {
       "path": "/api/location-review?cleanup=1",
       "schedule": "0 8 * * *"
+    },
+    {
+      "path": "/api/notifications?cron=1",
+      "schedule": "0 16 * * *"
     }
   ],
   "functions": {

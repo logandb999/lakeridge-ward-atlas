@@ -106,6 +106,7 @@ export const PropertyDetail: React.FC<PropertyDetailProps> = ({
         </div>
 
         <HouseholdFlags property={property} />
+        {property.directoryEvidence && <section className="my-2 rounded-lg border border-slate-200 p-3 text-sm dark:border-slate-700"><strong>Latest directory · {property.directoryEvidence.date}</strong><p>{property.directoryEvidence.reason}</p>{property.directoryEvidence.members.length > 0 && <ul className="mt-1 list-disc pl-5">{property.directoryEvidence.members.map(n=><li key={n}>{n}</li>)}</ul>}</section>}
         {isPublicAddressProperty(property) && <p className="my-3 rounded-lg bg-sky-50 p-3 text-sm text-sky-900 dark:bg-sky-950 dark:text-sky-100">
           Public residential address. The address source does not verify residents, occupancy, or affiliation. Notes, visits, and follow-ups are saved to Atlas when recorded.
         </p>}
@@ -148,7 +149,7 @@ export const PropertyDetail: React.FC<PropertyDetailProps> = ({
           </div>
 
           <p className="text-sm font-semibold text-slate-900 dark:text-white mb-2">
-            {property.occupantSummary || 'Household name unknown'}
+            {property.directoryEvidence?.status === 'not_listed' ? 'Previously listed: ' : ''}{property.occupantSummary || 'Household name unknown'}
           </p>
 
           {/* Tags */}

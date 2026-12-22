@@ -8,6 +8,7 @@ import { Property, FilterState, UserAccount, WardRole, FollowUpItem, VisitLog } 
 import { storageService, computePropertyStatus, getTodayDateString, getDaysDiffFromToday } from './services/storageService';
 import { AdminPage } from './components/AdminPage';
 import { Header } from './components/Header';
+import { NotificationSettings } from './components/NotificationSettings';
 import { MapView } from './components/MapView';
 import { BudgetedGoogleMap } from './components/BudgetedGoogleMap';
 import { MapSidebar } from './components/MapSidebar';
@@ -99,7 +100,8 @@ export default function App() {
   const signIn = () => {
     if (!storageService.hasUnsavedChanges() || window.confirm('Sign-in opens a new page. Download any unsaved changes before continuing. Continue to Google?')) window.location.assign('/api/auth/login');
   };
-  const [showGuideModal, setShowGuideModal] = useState(false);
+  const [showGuideModal, setShowGuideModal] = useState(() => new URLSearchParams(window.location.search).get('setup') === 'directory');
+  const [showNotifications, setShowNotifications] = useState(false);
   const [showAddPropertyModal, setShowAddPropertyModal] = useState(false);
   const [mobileFilterOpen, setMobileFilterOpen] = useState(false);
   const [mapMode, setMapMode] = useState<'google' | 'vector'>(GOOGLE_MAPS_API_KEY ? 'google' : 'vector');
@@ -283,6 +285,7 @@ export default function App() {
             <span>{sync.status === 'saving' ? 'Saving… Keep this page open.' : sync.status === 'loading' ? 'Loading latest records…' : sync.status === 'saved' ? 'Saved to shared database' : 'Changes have not been saved'}</span>
             <div className="flex flex-wrap items-center justify-end gap-3">
               <span className="hidden sm:inline text-xs text-slate-500">{sync.user?.email}</span>
+              <button onClick={() => setShowNotifications(true)} className="underline">Notifications</button>
               <button disabled={sync.status !== 'saved'} onClick={() => void storageService.reload()} className="underline disabled:opacity-40">Refresh records</button>
               <button disabled={sync.status !== 'saved'} onClick={() => { if (canLeaveHouseholdReview()) void storageService.signOut(); }} className="underline disabled:opacity-40">Sign out</button>
             </div>
@@ -588,10 +591,12 @@ export default function App() {
         </button>
       </nav>
 
+      {sync.access === 'ready' && showNotifications && <NotificationSettings key={sync.user?.email} onClose={() => setShowNotifications(false)} />}
+
       {/* Guide & Local Setup Modal */}
       <LocalRunGuideModal
         isOpen={showGuideModal && sync.user?.role === 'admin'}
-        onClose={() => setShowGuideModal(false)}
+        onClose={() => { setShowGuideModal(false); const url = new URL(window.location.href); if(url.searchParams.get('setup') === 'directory') { url.searchParams.delete('setup'); window.history.replaceState(null,'',url.href); } }}
         onClearAll={handleClearAll}
         onLoadSampleData={handleLoadSampleData}
         onDataReload={() => setProperties(storageService.loadProperties())}

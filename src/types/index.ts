@@ -72,6 +72,10 @@ export interface PropertyCoordinates {
   lng: number;
 }
 
+export interface DirectoryEvidence {
+  date: string; status: 'listed' | 'not_listed' | 'review'; members: string[]; reason: string;
+}
+
 export interface Property {
   id: string;
   address: string;
@@ -88,6 +92,7 @@ export interface Property {
   householdFlags?: HouseholdFlag[];
   unknownMembers?: UnknownMember[];
   wardMembership?: WardMembership;
+  directoryEvidence?: DirectoryEvidence;
   importIdentity?: { source: string; recordId: string };
   followUps: FollowUpItem[];
   visitLogs: VisitLog[];
@@ -105,7 +110,7 @@ export interface FilterState {
 
 export type HouseholdAffiliation = 'unknown' | 'our_ward' | 'spanish_ward' | 'other_ward' | 'non_member';
 
-export type MapCategory = FollowUpStatus | 'unknown_members' | 'verify_address';
+export type MapCategory = FollowUpStatus | 'unknown_members' | 'verify_address' | 'no_current_member';
 
 export interface UnknownMember {
   sourceRow: number;

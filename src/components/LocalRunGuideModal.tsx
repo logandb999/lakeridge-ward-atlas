@@ -4,6 +4,7 @@ import { storageService } from '../services/storageService';
 import { fetchMapUsage } from '../services/mapLoadService';
 import type { MapLoadAllowance } from '../lib/mapUsage';
 import { HouseholdImportPanel } from './HouseholdImportPanel';
+import { DirectoryRefreshPanel } from './DirectoryRefreshPanel';
 import {
   X,
   Terminal,
@@ -125,6 +126,21 @@ npm run dev
               Keep household names and occupancy details current. Families sharing an address remain separate records until their occupancy has been verified.
             </p>
           </div>
+
+          <section className="space-y-3 rounded-xl border border-blue-200 p-4 dark:border-blue-900" aria-label="Monthly directory update instructions">
+            <h4 className="text-sm font-bold">Monthly ward directory update</h4>
+            <p className="text-xs text-slate-600 dark:text-slate-300">On the first Sunday, compare current membership information with Atlas. Map-pin refreshes do not update residents or apartment numbers.</p>
+            <ol className="list-decimal space-y-2 pl-5 text-sm">
+              <li>Sign in to the Church’s authorized <a href="https://lcr.churchofjesuschrist.org/" target="_blank" rel="noreferrer" className="underline">Leader and Clerk Resources (LCR)</a> or use Member Tools and obtain the latest ward member directory. Keep the export private to authorized leaders; note the export date.</li>
+              <li>In this panel, use <strong>Refresh from full ward directory</strong> to upload the XLSX or CSV member directory and enter its export date. Confirm it is the complete unfiltered list, then preview changes.</li>
+              <li>Review matched addresses, new listings, apartment conflicts, and addresses with no member listed. Apply the reviewed directory evidence and optionally add new address listings. The separate Import households tool is for prepared Atlas JSON only.</li>
+              <li>If an address has no listed members, it receives an occupancy-check flag; do not assume vacancy or a nonmember. Existing Reported moved and other manual flags are not removed. Preserve visits, notes and follow-ups; never clear all records to refresh the list.</li>
+              <li>Wait for “Saved to shared database.” Spot-check several recently changed apartments and new households. Safely remove any temporary directory exports you no longer need.</li>
+            </ol>
+            <p className="text-xs text-slate-600 dark:text-slate-300">For a new administrator: review the listed notifications and ask the Atlas owner to transfer the directory reminder when responsibility changes. Enable your own phone in Notifications.</p>
+          </section>
+
+          <DirectoryRefreshPanel />
 
           {/* Running the Exported Project Locally */}
           <div>

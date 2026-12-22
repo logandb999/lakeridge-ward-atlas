@@ -1,6 +1,6 @@
 import { WardAffiliationField } from './WardAffiliationField';
 import React, { useEffect, useState } from 'react';
-import { Property, OccupantState, HouseholdFlag, WardMembership } from '../types';
+import { Property, PropertyCoordinates, OccupantState, HouseholdFlag, WardMembership } from '../types';
 import { HOUSEHOLD_FLAGS } from '../lib/householdFlags';
 import { X, Home, Key, FileText, Tag } from 'lucide-react';
 
@@ -9,6 +9,7 @@ interface EditPropertyNotesModalProps {
   isOpen: boolean;
   onClose: () => void;
   onSubmit: (updates: {
+    coordinates?: PropertyCoordinates;
     occupantSummary: string;
     occupantState: OccupantState;
     accessNotes?: string;
@@ -25,6 +26,10 @@ export const EditPropertyNotesModal: React.FC<EditPropertyNotesModalProps> = ({
   onClose,
   onSubmit,
 }) => {
+  const [lat,setLat] = useState('');
+  const [lng,setLng] = useState('');
+  const [pinError,setPinError] = useState('');
+  const unplaced = !!property.directoryEvidence && !property.coordinates && !property.location;
   const [occupantSummary, setOccupantSummary] = useState(property.occupantSummary);
   const [occupantState, setOccupantState] = useState<OccupantState>(property.occupantState);
   const [accessNotes, setAccessNotes] = useState(property.accessNotes || '');
@@ -35,6 +40,7 @@ export const EditPropertyNotesModal: React.FC<EditPropertyNotesModalProps> = ({
   const [wardName, setWardName] = useState(property.wardMembership?.wardName ?? '');
   useEffect(() => {
     if (!isOpen) return;
+    setLat('');setLng('');setPinError('');
     setOccupantSummary(property.occupantSummary); setOccupantState(property.occupantState);
     setAccessNotes(property.accessNotes ?? ''); setGeneralNotes(property.generalNotes ?? '');
     setTagsInput(property.tags.join(', ')); setFlags(property.householdFlags ?? []);
@@ -49,13 +55,20 @@ export const EditPropertyNotesModal: React.FC<EditPropertyNotesModalProps> = ({
       .map(t => t.trim())
       .filter(Boolean);
 
+    let coordinates:PropertyCoordinates|undefined;
+    if(unplaced && (lat.trim() || lng.trim())){
+      const latitude=Number(lat),longitude=Number(lng);
+      if(!lat.trim()||!lng.trim()||!Number.isFinite(latitude)||!Number.isFinite(longitude)||Math.abs(latitude)>90||Math.abs(longitude)>180){setPinError('Enter valid verified latitude and longitude, or leave both blank.');return;}
+      coordinates={lat:latitude,lng:longitude,x:Math.min(Math.max(Math.round(500+(longitude+111.7575)*12000),50),950),y:Math.min(Math.max(Math.round(400-(latitude-40.3765)*12000),50),750)};
+    }
     onSubmit({
+      ...(coordinates?{coordinates}:{}),
       occupantSummary: occupantSummary.trim(),
       occupantState,
       accessNotes: accessNotes.trim() || undefined,
       generalNotes: generalNotes.trim() || undefined,
       tags: parsedTags,
-      householdFlags: flags,
+      householdFlags: unplaced&&!coordinates?[...new Set([...flags,'verify_address' as HouseholdFlag])]:flags,
       wardMembership: { status: wardStatus, ...(wardStatus === 'other_ward' && wardName.trim() ? { wardName: wardName.trim() } : {}) },
     });
 
@@ -100,6 +113,7 @@ export const EditPropertyNotesModal: React.FC<EditPropertyNotesModalProps> = ({
           <WardAffiliationField value={{ status: wardStatus, wardName }} onChange={value => {
             setWardStatus(value.status); setWardName(value.wardName ?? '');
           }} />
+          {unplaced && <fieldset className="space-y-2 rounded-xl border p-3"><legend className="text-sm font-semibold">Verify map pin (optional)</legend><p className="text-xs text-slate-500">Only enter coordinates you have verified for this address, not a guessed unit. Leave both blank to keep the record unplaced.</p><label className="block text-sm">Latitude<input aria-label="Latitude" className="block w-full rounded border p-2" inputMode="decimal" value={lat} onChange={e=>setLat(e.target.value)} /></label><label className="block text-sm">Longitude<input aria-label="Longitude" className="block w-full rounded border p-2" inputMode="decimal" value={lng} onChange={e=>setLng(e.target.value)} /></label>{pinError&&<p role="alert" className="text-sm text-rose-600">{pinError}</p>}</fieldset>}
           {/* Occupant State */}
           <div>
             <label className="block text-xs font-semibold text-slate-700 dark:text-slate-200 mb-1.5">
