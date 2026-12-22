@@ -40,3 +40,14 @@ await sql`CREATE TABLE IF NOT EXISTS atlas_household_review (
 )`;
 await ensureUsers();
 console.log('Atlas database schema is ready.');
+
+await sql`CREATE TABLE IF NOT EXISTS atlas_push_subscriptions (
+  endpoint text PRIMARY KEY, email text NOT NULL, access_version text,
+  p256dh text NOT NULL, auth text NOT NULL, created_at timestamptz NOT NULL DEFAULT now()
+)`;
+await sql`CREATE INDEX IF NOT EXISTS atlas_push_subscriptions_email_idx ON atlas_push_subscriptions(email)`;
+await sql`CREATE TABLE IF NOT EXISTS atlas_push_deliveries (
+  endpoint text NOT NULL REFERENCES atlas_push_subscriptions(endpoint) ON DELETE CASCADE,
+  kind text NOT NULL, period text NOT NULL, created_at timestamptz NOT NULL DEFAULT now(),
+  PRIMARY KEY(endpoint,kind,period)
+)`;

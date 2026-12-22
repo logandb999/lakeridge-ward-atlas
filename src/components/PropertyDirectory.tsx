@@ -47,7 +47,9 @@ export const PropertyDirectory: React.FC<PropertyDirectoryProps> = ({
   const filteredProperties = useMemo(() => {
     return properties.filter(p => {
       if (flagFilter === 'other_ward' && p.wardMembership?.status !== 'other_ward') return false;
-      if (flagFilter !== 'all' && flagFilter !== 'other_ward' && !p.householdFlags?.some(f => f === flagFilter)) return false;
+      if (flagFilter === 'no_current_member' && p.directoryEvidence?.status !== 'not_listed') return false;
+      if (flagFilter === 'directory_review' && p.directoryEvidence?.status !== 'review') return false;
+      if (!['all','other_ward','no_current_member','directory_review'].includes(flagFilter) && !p.householdFlags?.some(f => f === flagFilter)) return false;
       // Map legend filter
       if (categoryFilter !== 'all' && mapCategory(p) !== categoryFilter) return false;
 
@@ -60,7 +62,7 @@ export const PropertyDirectory: React.FC<PropertyDirectoryProps> = ({
         const q = search.toLowerCase();
         const matchAddress = p.address.toLowerCase().includes(q);
         const matchUnit = p.unit?.toLowerCase().includes(q);
-        const matchOccupant = p.occupantSummary.toLowerCase().includes(q);
+        const matchOccupant = p.occupantSummary.toLowerCase().includes(q) || p.directoryEvidence?.members.some(n=>n.toLowerCase().includes(q));
         const matchNotes = p.generalNotes?.toLowerCase().includes(q) || p.accessNotes?.toLowerCase().includes(q);
         const matchTags = [...p.tags, ...householdLabels(p)].some(t => t.toLowerCase().includes(q));
         if (!matchAddress && !matchUnit && !matchOccupant && !matchNotes && !matchTags) {
@@ -123,7 +125,9 @@ export const PropertyDirectory: React.FC<PropertyDirectoryProps> = ({
           <label className="text-xs">Household flag: <select value={flagFilter} onChange={e => setFlagFilter(e.target.value)} className="rounded-lg border p-1.5 dark:bg-slate-800">
             <option value="all">All households</option>
             {Object.entries(HOUSEHOLD_FLAGS).map(([flag, label]) => <option key={flag} value={flag}>{label}</option>)}
-            <option value="other_ward">Member of another ward</option>
+            <option value="no_current_member">No current member listed</option>
+              <option value="directory_review">Directory change needs review</option>
+              <option value="other_ward">Member of another ward</option>
           </select></label>
           {/* Map legend selector */}
           <div className="flex items-center gap-1.5 text-xs text-slate-600 dark:text-slate-300">
@@ -232,7 +236,7 @@ export const PropertyDirectory: React.FC<PropertyDirectoryProps> = ({
                   {/* Occupant */}
                   <div className="mt-2.5 flex items-start gap-1.5 text-xs text-slate-700 dark:text-slate-300">
                     <User className="w-3.5 h-3.5 text-slate-400 shrink-0 mt-0.5" />
-                    <span className="line-clamp-2">{property.occupantSummary || 'Household name unknown'}</span>
+                    <span className="line-clamp-2">{property.directoryEvidence?.status === 'not_listed' ? 'Previously listed: ' : ''}{property.occupantSummary || 'Household name unknown'}</span>
                   </div>
 
                   <HouseholdFlags property={property} />

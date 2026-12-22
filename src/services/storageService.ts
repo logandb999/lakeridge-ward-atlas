@@ -165,7 +165,7 @@ export const storageService = {
     const item: Property = { ...data, id: id('prop'), followUps: [], visitLogs: [], updatedAt: new Date().toISOString() };
     save([item, ...cache]); return item;
   },
-  recordPublicHome(property: Property, updates: Partial<Pick<Property, 'occupantSummary' | 'occupantState' | 'accessNotes' | 'generalNotes' | 'tags' | 'householdFlags' | 'wardMembership'>> = {}): Property {
+  recordPublicHome(property: Property, updates: Partial<Pick<Property, 'occupantSummary' | 'occupantState' | 'accessNotes' | 'generalNotes' | 'tags' | 'householdFlags' | 'wardMembership' | 'coordinates'>> = {}): Property {
     assertCanEdit();
     if (!isPublicAddressProperty(property)) throw new Error('Expected a public residential address.');
     const existing = cache.find(p => p.id === property.id || (isPublicAddressProperty(p) && p.importIdentity!.recordId === property.importIdentity!.recordId));
@@ -227,7 +227,7 @@ export const storageService = {
     const p = cache.find(x => x.id === propertyId); if (!p) throw new Error(`Property ${propertyId} not found`);
     const result = { ...log, id: id('vl') }; p.visitLogs.unshift(result); p.updatedAt = new Date().toISOString(); save([...cache]); return result;
   },
-  updatePropertyNotes(propertyId: string, updates: Partial<Pick<Property, 'occupantSummary' | 'occupantState' | 'accessNotes' | 'generalNotes' | 'tags' | 'householdFlags' | 'wardMembership'>>): Property | null {
+  updatePropertyNotes(propertyId: string, updates: Partial<Pick<Property, 'occupantSummary' | 'occupantState' | 'accessNotes' | 'generalNotes' | 'tags' | 'householdFlags' | 'wardMembership' | 'coordinates'>>): Property | null {
     assertCanEdit();
     const index = cache.findIndex(x => x.id === propertyId); if (index < 0) return null;
     cache[index] = { ...cache[index], ...updates, updatedAt: new Date().toISOString() }; save([...cache]); return cache[index];

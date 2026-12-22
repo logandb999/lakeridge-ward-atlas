@@ -22,7 +22,7 @@ export function isPropertyRecord(value: unknown): value is Property {
       nonempty(p.location.expiresAt) && Number.isFinite(Date.parse(p.location.expiresAt)) &&
       ['matched_building', 'confirmed', 'needs_contact'].includes(p.location.status) &&
       optionalText(p.location.placeId) && optionalText(p.location.reviewId))) &&
-    ((p.coordinates === undefined && (p.location?.source === 'google_geocoding' || (Array.isArray(p.unknownMembers) && p.unknownMembers.length > 0))) ||
+    ((p.coordinates === undefined && (p.location?.source === 'google_geocoding' || (Array.isArray(p.unknownMembers) && p.unknownMembers.length > 0) || (object(p.directoryEvidence) && p.householdFlags?.includes?.('verify_address')))) ||
       (object(p.coordinates) && ['x', 'y', 'lat', 'lng'].every(key => Number.isFinite(p.coordinates[key])) &&
       Math.abs(p.coordinates.lat) <= 90 && Math.abs(p.coordinates.lng) <= 180 &&
       p.coordinates.x >= 0 && p.coordinates.x <= 1000 && p.coordinates.y >= 0 && p.coordinates.y <= 800)) &&
@@ -38,6 +38,9 @@ export function isPropertyRecord(value: unknown): value is Property {
     (p.unknownMembers === undefined || (Array.isArray(p.unknownMembers) && p.unknownMembers.length <= 100 && p.unknownMembers.every(isUnknownMember))) &&
     (p.wardMembership === undefined || (object(p.wardMembership) &&
       ['unknown', 'our_ward', 'other_ward', 'non_member'].includes(p.wardMembership.status) && optionalText(p.wardMembership.wardName))) &&
+    (p.directoryEvidence === undefined || (object(p.directoryEvidence) && calendarDate(p.directoryEvidence.date) &&
+      ['listed','not_listed','review'].includes(p.directoryEvidence.status) && strings(p.directoryEvidence.members) &&
+      p.directoryEvidence.members.length <= 250 && text(p.directoryEvidence.reason))) &&
     (p.importIdentity === undefined || (object(p.importIdentity) && nonempty(p.importIdentity.source) && nonempty(p.importIdentity.recordId)));
 }
 

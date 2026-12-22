@@ -10,12 +10,15 @@ export const HOUSEHOLD_AFFILIATIONS: { id: HouseholdAffiliation; label: string; 
 ];
 
 // Missing names, language, and absence from a directory never establish affiliation.
-export function householdAffiliation(property: Pick<Property, 'wardMembership'>): HouseholdAffiliation {
+export function householdAffiliation(property: Pick<Property, 'wardMembership' | 'directoryEvidence' | 'householdFlags'>): HouseholdAffiliation {
   if (hasSpanishWardPin(property)) return 'spanish_ward';
+  if(property.householdFlags?.includes('reported_moved')) return 'unknown';
+  if(property.directoryEvidence?.status === 'not_listed' || property.directoryEvidence?.status === 'review') return property.wardMembership?.status === 'other_ward' || property.wardMembership?.status === 'non_member' ? property.wardMembership.status : 'unknown';
+  if(property.directoryEvidence?.status === 'listed') return 'our_ward';
   return property.wardMembership?.status ?? 'unknown';
 }
 
-export function affiliationTheme(property: Pick<Property, 'wardMembership'>) {
+export function affiliationTheme(property: Pick<Property, 'wardMembership' | 'directoryEvidence' | 'householdFlags'>) {
   return HOUSEHOLD_AFFILIATIONS.find(item => item.id === householdAffiliation(property))!;
 }
 
