@@ -2,7 +2,7 @@ import { useState,useRef } from 'react';
 import { directoryRowsFromTable,type DirectoryRow } from '../lib/directoryRefresh';
 import { storageService } from '../services/storageService';
 
-type Preview={revision:number;memberCount:number;changes:{id:string;address:string;unit?:string;status:string;names:string[];reason:string}[];
+type Preview={revision:number;memberCount:number;changes:{id:string;address:string;unit?:string;status:string;names:string[];reason:string;kind?:'detail_correction'|'directory_move'}[];
 newListings:{key:string;address:string;unit:string;members:string[];ambiguous:boolean}[]};
 const today=()=>{ const parts=new Intl.DateTimeFormat('en-US',{timeZone:'America/Denver',year:'numeric',month:'2-digit',day:'2-digit'}).formatToParts(new Date()); return ['year','month','day'].map(k=>parts.find(p=>p.type===k)?.value).join('-'); };
 export function DirectoryRefreshPanel(){
@@ -52,6 +52,8 @@ export function DirectoryRefreshPanel(){
   const absent=preview?.changes.filter(x=>x.status==='not_listed')??[];
   const review=preview?.changes.filter(x=>x.status==='review')??[];
   const listed=preview?.changes.filter(x=>x.status==='listed').length??0;
+  const corrections=preview?.changes.filter(x=>x.kind==='detail_correction')??[];
+  const moves=preview?.changes.filter(x=>x.kind==='directory_move')??[];
   return <section aria-label="Refresh from full ward directory" className="space-y-3 rounded-xl border border-blue-200 p-4 dark:border-blue-900">
     <h3 className="text-base font-bold">Refresh from full ward directory</h3>
     <p className="text-xs text-slate-600 dark:text-slate-300">Upload the full current member directory (XLSX or CSV with Name and Address columns). The preview uses only names and addresses, including units. Existing visits, notes, move flags and follow-ups stay intact.</p>
@@ -60,11 +62,11 @@ export function DirectoryRefreshPanel(){
     <label className="flex items-start gap-2 text-sm"><input type="checkbox" checked={complete} disabled={busy} onChange={e=>{setComplete(e.target.checked);setPreview(null);}} />I confirm this is the complete, unfiltered current directory for our ward, not a partial list.</label>
     <button disabled={busy||!rows.length||!complete||!date} onClick={()=>void submit('preview')} className="min-h-11 rounded-lg bg-blue-600 px-4 text-sm font-semibold text-white disabled:opacity-50">Preview directory changes</button>
     {preview && <div className="space-y-3 text-sm">
-      <p className="font-semibold">{preview.memberCount} members · {listed} existing records matched · {absent.length} no member listed · {review.length} to review · {preview.newListings.length} new address listings</p>
+      <p className="font-semibold">{preview.memberCount} members · {listed} existing records matched · {corrections.length} missing apartment corrections · {moves.length} directory address changes · {absent.length} no member listed · {review.length} to review · {preview.newListings.length} new address listings</p>
       <div className="max-h-72 space-y-2 overflow-y-auto rounded border p-3">
-        {[...absent,...review].map(c=><div key={c.id} className="border-b pb-2"><strong>{c.address} {c.unit}</strong><p>{c.reason}</p>{c.names.length>0&&<p>{c.names.join('; ')}</p>}</div>)}
+        {[...corrections,...absent,...review].map(c=><div key={c.id} className="border-b pb-2"><strong>{c.address} {c.unit}</strong><p>{c.kind==='detail_correction'?'Address detail correction (no move or pin change): ':c.kind==='directory_move'?'Directory address change — review: ':''}{c.reason}</p>{c.names.length>0&&<p>{c.names.join('; ')}</p>}</div>)}
         {preview.newListings.map(g=><div key={g.key} className="border-b pb-2"><strong>{g.address} {g.unit}</strong><p>{g.members.join('; ')}</p><p>{g.ambiguous?'Apartment overlap: add or correct manually after review.':'New listing — no map pin will be assumed.'}</p></div>)}
-        {!absent.length&&!review.length&&!preview.newListings.length&&<p>No address changes need review.</p>}
+        {!corrections.length&&!absent.length&&!review.length&&!preview.newListings.length&&<p>No address changes need review.</p>}
       </div>
       <label className="flex gap-2"><input type="checkbox" checked={addNew} onChange={e=>setAddNew(e.target.checked)} disabled={busy}/>Add new unambiguous address listings without map pins; verify their location and occupants.</label>
       <p className="text-xs text-slate-600 dark:text-slate-300">“No member listed” is not proof that no member lives there. Manual move reports and other affiliation notes remain. Existing records are never deleted or replaced.</p>

@@ -38,6 +38,7 @@ export function isPropertyRecord(value: unknown): value is Property {
     (p.unknownMembers === undefined || (Array.isArray(p.unknownMembers) && p.unknownMembers.length <= 100 && p.unknownMembers.every(isUnknownMember))) &&
     (p.wardMembership === undefined || (object(p.wardMembership) &&
       ['unknown', 'our_ward', 'other_ward', 'non_member'].includes(p.wardMembership.status) && optionalText(p.wardMembership.wardName))) &&
+    (p.directoryMoves === undefined || (Array.isArray(p.directoryMoves) && p.directoryMoves.length <= 1000 && p.directoryMoves.every((m: any) => object(m) && calendarDate(m.date) && nonempty(m.fromAddress) && nonempty(m.toAddress) && optionalText(m.fromUnit) && optionalText(m.toUnit)))) &&
     (p.directoryEvidence === undefined || (object(p.directoryEvidence) && calendarDate(p.directoryEvidence.date) &&
       ['listed','not_listed','review'].includes(p.directoryEvidence.status) && strings(p.directoryEvidence.members) &&
       p.directoryEvidence.members.length <= 250 && text(p.directoryEvidence.reason))) &&
