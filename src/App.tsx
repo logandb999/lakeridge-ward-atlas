@@ -3,12 +3,12 @@ import { AffiliationControls } from './components/AffiliationControls';
 import { missingResidentialHomes } from './lib/residentialCoverage';
 import { WARD_RESIDENTIAL_ADDRESSES, RESIDENTIAL_INVENTORY_INFO } from './data/wardResidentialAddresses';
 import { MapCategoryOptions } from './components/MapCategoryOptions';
-import React, { useState, useEffect, useMemo } from 'react';
+import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { Property, FilterState, UserAccount, WardRole, FollowUpItem, VisitLog } from './types';
 import { storageService, computePropertyStatus, getTodayDateString, getDaysDiffFromToday } from './services/storageService';
 import { AdminPage } from './components/AdminPage';
 import { Header } from './components/Header';
-import { NotificationSettings } from './components/NotificationSettings';
+import { NotificationSettings, shouldOfferNotificationSetup } from './components/NotificationSettings';
 import { MapView } from './components/MapView';
 import { BudgetedGoogleMap } from './components/BudgetedGoogleMap';
 import { MapSidebar } from './components/MapSidebar';
@@ -102,6 +102,26 @@ export default function App() {
   };
   const [showGuideModal, setShowGuideModal] = useState(() => new URLSearchParams(window.location.search).get('setup') === 'directory');
   const [showNotifications, setShowNotifications] = useState(false);
+  const [notificationOnboarding, setNotificationOnboarding] = useState(false);
+  const notificationPromptSeen = useRef(new Set<string>());
+  const markNotificationPromptSeen = (id: string) => {
+    notificationPromptSeen.current.add(id);
+    try { localStorage.setItem(`atlas:notification-prompt:${id}`, 'seen'); } catch { /* Once per open app if storage is unavailable. */ }
+  };
+  useEffect(() => {
+    const id = sync.user?.id;
+    if (!id || sync.access !== 'ready' || sync.status !== 'saved' || showGuideModal || showNotifications || isMapExpanded) return;
+    if(notificationPromptSeen.current.has(id)) return;
+    try { if(localStorage.getItem(`atlas:notification-prompt:${id}`) === 'seen') return; } catch { /* Use in-memory tracking. */ }
+    let cancelled = false;
+    void shouldOfferNotificationSetup().then(offer => {
+      if(cancelled || !offer || notificationPromptSeen.current.has(id)) return;
+      markNotificationPromptSeen(id);
+      setNotificationOnboarding(true);
+      setShowNotifications(true);
+    });
+    return () => { cancelled = true; };
+  }, [sync.user?.id, sync.access, sync.status, showGuideModal, showNotifications, isMapExpanded]);
   const [showAddPropertyModal, setShowAddPropertyModal] = useState(false);
   const [mobileFilterOpen, setMobileFilterOpen] = useState(false);
   const [mapMode, setMapMode] = useState<'google' | 'vector'>(GOOGLE_MAPS_API_KEY ? 'google' : 'vector');
@@ -285,7 +305,7 @@ export default function App() {
             <span>{sync.status === 'saving' ? 'Saving… Keep this page open.' : sync.status === 'loading' ? 'Loading latest records…' : sync.status === 'saved' ? 'Saved to shared database' : 'Changes have not been saved'}</span>
             <div className="flex flex-wrap items-center justify-end gap-3">
               <span className="hidden sm:inline text-xs text-slate-500">{sync.user?.email}</span>
-              <button onClick={() => setShowNotifications(true)} className="underline">Notifications</button>
+              <button onClick={() => { if(sync.user?.id) markNotificationPromptSeen(sync.user.id); setNotificationOnboarding(false); setShowNotifications(true); }} className="underline">Notifications</button>
               <button disabled={sync.status !== 'saved'} onClick={() => void storageService.reload()} className="underline disabled:opacity-40">Refresh records</button>
               <button disabled={sync.status !== 'saved'} onClick={() => { if (canLeaveHouseholdReview()) void storageService.signOut(); }} className="underline disabled:opacity-40">Sign out</button>
             </div>
@@ -591,7 +611,7 @@ export default function App() {
         </button>
       </nav>
 
-      {sync.access === 'ready' && showNotifications && <NotificationSettings key={sync.user?.email} onClose={() => setShowNotifications(false)} />}
+      {sync.access === 'ready' && showNotifications && <NotificationSettings key={sync.user?.email} onboarding={notificationOnboarding} onClose={() => { setShowNotifications(false); setNotificationOnboarding(false); }} />}
 
       {/* Guide & Local Setup Modal */}
       <LocalRunGuideModal
