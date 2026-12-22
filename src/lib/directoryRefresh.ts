@@ -66,10 +66,24 @@ function manualConflict(p: Property) {
   return p.householdFlags?.includes('reported_moved') || p.householdFlags?.includes('outside_ward') ||
     p.wardMembership?.status==='other_ward' || p.wardMembership?.status==='non_member';
 }
+function personParts(raw: string) {
+  const parts = raw.split(',');
+  // LCR exports Last, First; Atlas household labels often append spouse names with "&".
+  const words = normalize(raw).split(' ').filter(Boolean);
+  const suffixes = new Set(['jr','sr','ii','iii','iv']);
+  const full = suffixes.has(words.at(-1)??'')?words.slice(0,-1):words;
+  const surname = parts.length > 1 ? normalize(parts[0]) : full.at(-1)??'';
+  const given = (parts.length > 1 ? normalize(parts.slice(1).join(' ')).split(' ') : full.slice(0,-1)).filter(x=>x.length>=2);
+  return {surname,given};
+}
 function possibleNameMatch(p: Property,members: string[]) {
-  const words=[...new Set(normalize(p.occupantSummary).split(' ').filter(x=>x.length>=2))];
-  if (!words.length) return false;
-  return members.some(name=>{ const tokens=normalize(name).split(' '); return words.filter(w=>tokens.includes(w)).length>=2; });
+  const prior=personParts(p.occupantSummary);
+  if(!prior.surname||!prior.given.length)return false;
+  return members.some(name=>{
+    const current=personParts(name);
+    // A common first/middle name alone must never assign an apartment or a move.
+    return current.surname===prior.surname&&!!current.given[0]&&prior.given.includes(current.given[0]);
+  });
 }
 export function planDirectoryRefresh(existing: Property[],rows: DirectoryRow[],date: string) {
   const groups=groupDirectoryRows(rows);

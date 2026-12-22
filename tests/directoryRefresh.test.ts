@@ -93,3 +93,14 @@ test('a real known-unit change preserves original record and adds one directory-
   const normalized=planDirectoryRefresh([p],[{name:'Sample, Morgan',address:'1030 South Orem Boulevard #1, Orem UT 84058'}],'2027-01-03');
   assert.equal(normalized.properties[0].directoryMoves,undefined);
 });
+
+test('shared first and middle names without the same surname cannot claim a blank apartment or move',()=>{
+  const old=home('old','1070 S Orem Blvd, Orem, UT',undefined,'Sample, Mary Ann');
+  const rows=[{name:'Other, Mary Ann',address:'1070 S Orem Blvd Apt 12, Orem UT'}];
+  const plan=planDirectoryRefresh([old],rows,'2027-01-03');
+  assert.equal(plan.properties[0].unit,undefined);
+  assert.equal(plan.properties[0].directoryMoves,undefined);
+  const married=home('married','1070 S Orem Blvd, Orem, UT',undefined,'Sample, Morgan K & Abigail');
+  const ok=planDirectoryRefresh([married],[{name:'Sample, Abigail',address:'1070 S Orem Blvd Apt 12, Orem UT'}],'2027-01-03');
+  assert.equal(ok.properties[0].unit,'12');
+});
