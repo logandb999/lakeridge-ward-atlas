@@ -30,7 +30,6 @@ interface PropertyDirectoryProps {
   onFilterChange: (updates: Partial<FilterState>) => void;
   userName: string;
   onSelectProperty: (propertyId: string) => void;
-  onNavigateToMap: () => void;
   onUpdateMember: UpdateUnknownMember;
   onOpenAddProperty?: () => void;
 }
@@ -39,7 +38,6 @@ export const PropertyDirectory: React.FC<PropertyDirectoryProps> = ({
   properties,
   filter, onFilterChange, userName,
   onSelectProperty,
-  onNavigateToMap,
   onUpdateMember,
   onOpenAddProperty,
 }) => {
@@ -48,7 +46,6 @@ export const PropertyDirectory: React.FC<PropertyDirectoryProps> = ({
 
   const handleSelect = (propertyId: string) => {
     onSelectProperty(propertyId);
-    onNavigateToMap();
   };
 
   return (

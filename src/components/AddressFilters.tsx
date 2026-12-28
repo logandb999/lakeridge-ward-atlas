@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { Filter, Search, X, Plus } from 'lucide-react';
 import type { FilterState } from '../types';
 import { WARD_ROLES } from '../data/roles';
@@ -44,7 +45,7 @@ export function AddressFilters({filter,onChange,userName,onAdd,map=false}: Props
       <button type="button" aria-pressed={filter.status==='due_soon'} className={chip(filter.status==='due_soon')} onClick={() => preset({status:'due_soon'})}>Due soon</button>
     </div>
     {count>0 && <div className="flex items-center justify-between gap-2 text-xs text-slate-600 dark:text-slate-300"><span>{count} active {count===1?'filter':'filters'}</span><button className="min-h-8 underline font-semibold" onClick={reset}>Clear filters</button></div>}
-    {open && <div className="fixed inset-0 z-[75] flex items-end sm:items-center justify-center bg-slate-950/50 p-2 sm:p-4" onClick={() => setOpen(false)}>
+    {open && createPortal(<div className="fixed inset-0 z-[75] flex items-end sm:items-center justify-center bg-slate-950/50 p-2 sm:p-4" onClick={() => setOpen(false)}>
       <section role="dialog" aria-modal="true" aria-label="Address filters" className="w-full max-w-lg max-h-[85dvh] overflow-y-auto rounded-2xl bg-white dark:bg-slate-900 p-4 shadow-xl space-y-3" onClick={e=>e.stopPropagation()}>
         <div className="flex justify-between items-center"><h2 className="font-bold text-lg">Filters</h2><button type="button" aria-label="Close filters" className="min-h-11 min-w-11 grid place-items-center" onClick={()=>setOpen(false)}><X /></button></div>
         <p className="text-sm text-slate-500">Choose which addresses appear. Map and Addresses use the same filters.</p>
@@ -60,6 +61,6 @@ export function AddressFilters({filter,onChange,userName,onAdd,map=false}: Props
         {map && <details><summary className="min-h-11 flex items-center cursor-pointer text-sm font-semibold">Map appearance (does not filter)</summary><label className="block text-sm font-medium">Pin colors<select className={input} value={filter.pinMode??'affiliation'} onChange={e=>onChange({pinMode:e.target.value as FilterState['pinMode']})}><option value="affiliation">Household affiliation</option><option value="follow_up">Follow-up category</option></select></label></details>}
         <div className="flex justify-between items-center pt-2 border-t border-slate-200 dark:border-slate-700"><button className="min-h-11 px-2 text-sm underline" onClick={()=>onChange({...defaultAddressFilters,pinMode:filter.pinMode})}>Reset all</button><button className="min-h-11 rounded-xl px-5 bg-blue-600 text-white font-semibold" onClick={()=>setOpen(false)}>Done</button></div>
       </section>
-    </div>}
+    </div>, document.body)}
   </div>
 }

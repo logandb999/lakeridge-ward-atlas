@@ -22,7 +22,6 @@ interface FollowUpListProps {
   initialTab?: TabType;
   onSelectProperty: (propertyId: string) => void;
   onToggleFollowUp: (propertyId: string, followUpId: string) => void;
-  onNavigateToMap: () => void;
   onOpenAddProperty?: () => void;
 }
 
@@ -34,7 +33,6 @@ export const FollowUpList: React.FC<FollowUpListProps> = ({
   initialTab = 'all_pending',
   onSelectProperty,
   onToggleFollowUp,
-  onNavigateToMap,
   onOpenAddProperty,
 }) => {
   const [activeTab, setActiveTab] = useState<TabType>(initialTab);
@@ -123,7 +121,6 @@ export const FollowUpList: React.FC<FollowUpListProps> = ({
 
   const handleJumpToProperty = (propertyId: string) => {
     onSelectProperty(propertyId);
-    onNavigateToMap();
   };
 
   return (
