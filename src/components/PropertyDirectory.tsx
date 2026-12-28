@@ -1,3 +1,5 @@
+import { AddressFilters } from './AddressFilters';
+import { matchesPropertyFilters } from '../lib/propertyFilters';
 import { mapCategory, mapCategoryTheme } from '../lib/mapCategories';
 import { MapCategoryOptions } from './MapCategoryOptions';
 import { UnknownMembersList } from './UnknownMembersList';
@@ -24,152 +26,35 @@ import {
 
 interface PropertyDirectoryProps {
   properties: Property[];
+  filter: FilterState;
+  onFilterChange: (updates: Partial<FilterState>) => void;
+  userName: string;
   onSelectProperty: (propertyId: string) => void;
-  onNavigateToMap: () => void;
   onUpdateMember: UpdateUnknownMember;
   onOpenAddProperty?: () => void;
 }
 
 export const PropertyDirectory: React.FC<PropertyDirectoryProps> = ({
   properties,
+  filter, onFilterChange, userName,
   onSelectProperty,
-  onNavigateToMap,
   onUpdateMember,
   onOpenAddProperty,
 }) => {
-  const [search, setSearch] = useState('');
-  const [categoryFilter, setCategoryFilter] = useState<FilterState['category']>('all');
   const [showUnknown, setShowUnknown] = useState(false);
-  const [statusFilter, setStatusFilter] = useState<string>('all');
-  const [flagFilter, setFlagFilter] = useState('all');
-  const [showImport, setShowImport] = useState(false);
-
-  const filteredProperties = useMemo(() => {
-    return properties.filter(p => {
-      if (flagFilter === 'other_ward' && p.wardMembership?.status !== 'other_ward') return false;
-      if (flagFilter === 'no_current_member' && p.directoryEvidence?.status !== 'not_listed') return false;
-      if (flagFilter === 'directory_review' && p.directoryEvidence?.status !== 'review') return false;
-      if (!['all','other_ward','no_current_member','directory_review'].includes(flagFilter) && !p.householdFlags?.some(f => f === flagFilter)) return false;
-      // Map legend filter
-      if (categoryFilter !== 'all' && mapCategory(p) !== categoryFilter) return false;
-
-      // Status filter
-      const status = computePropertyStatus(p);
-      if (statusFilter !== 'all' && status !== statusFilter) return false;
-
-      // Search query
-      if (search.trim()) {
-        const q = search.toLowerCase();
-        const matchAddress = p.address.toLowerCase().includes(q);
-        const matchUnit = p.unit?.toLowerCase().includes(q);
-        const matchOccupant = p.occupantSummary.toLowerCase().includes(q) || p.directoryEvidence?.members.some(n=>n.toLowerCase().includes(q));
-        const matchNotes = p.generalNotes?.toLowerCase().includes(q) || p.accessNotes?.toLowerCase().includes(q);
-        const matchTags = [...p.tags, ...householdLabels(p)].some(t => t.toLowerCase().includes(q));
-        if (!matchAddress && !matchUnit && !matchOccupant && !matchNotes && !matchTags) {
-          return false;
-        }
-      }
-
-      return true;
-    });
-  }, [properties, search, categoryFilter, statusFilter, flagFilter]);
+  const filteredProperties = useMemo(() => properties.filter(p => matchesPropertyFilters(p, filter)), [properties,filter]);
 
   const handleSelect = (propertyId: string) => {
     onSelectProperty(propertyId);
-    onNavigateToMap();
   };
 
   return (
     <div className="flex flex-col h-full bg-slate-50 dark:bg-slate-950 overflow-hidden">
-      {/* Header & Filter Controls */}
-      <div className="p-4 sm:p-6 bg-white dark:bg-slate-900 border-b border-slate-200 dark:border-slate-800 shrink-0">
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 mb-4">
-          <div>
-            <h1 className="text-xl sm:text-2xl font-bold text-slate-900 dark:text-white tracking-tight">
-              Ward Residential Directory
-            </h1>
-            <p className="text-xs sm:text-sm text-slate-500 mt-1">
-              Physical address records, occupancy status, access notes, and visit history.
-            </p>
-          </div>
-
-          <div className="flex items-center gap-2.5 w-full sm:w-auto">
-            <button onClick={() => setShowImport(true)} className="shrink-0 rounded-xl border border-slate-300 px-3 py-2 text-xs font-semibold dark:border-slate-700">Import households</button>
-            <div className={`relative flex-1 sm:w-80 ${showUnknown ? 'hidden' : ''}`}>
-              <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
-              <input
-                type="text"
-                value={search}
-                onChange={e => setSearch(e.target.value)}
-                placeholder="Search addresses, occupants, tags..."
-                className="w-full pl-9 pr-3.5 py-2 text-xs sm:text-sm rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-900 dark:text-white placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-blue-500"
-              />
-            </div>
-            {onOpenAddProperty && (
-              <button
-                onClick={onOpenAddProperty}
-                className="px-3.5 py-2 bg-blue-600 hover:bg-blue-700 active:scale-[0.98] text-white rounded-xl text-xs sm:text-sm font-semibold shadow-xs flex items-center gap-1.5 transition-all shrink-0"
-              >
-                <span>+ Add Address</span>
-              </button>
-            )}
-          </div>
-        </div>
-
-        <div className="mb-4 flex flex-wrap gap-2">
-          <button aria-pressed={!showUnknown} onClick={() => setShowUnknown(false)} className="rounded-lg border px-3 py-2 text-sm">All addresses</button>
-          <button aria-pressed={showUnknown} onClick={() => setShowUnknown(true)} className="rounded-lg border border-purple-300 px-3 py-2 text-sm font-semibold text-purple-700 dark:text-purple-300">Unknown members ({properties.reduce((count, p) => count + (p.unknownMembers?.length ?? 0), 0)})</button>
-        </div>
-        {/* Filter dropdowns */}
-        {!showUnknown && <div className="flex flex-wrap items-center gap-2.5">
-          <label className="text-xs">Household flag: <select value={flagFilter} onChange={e => setFlagFilter(e.target.value)} className="rounded-lg border p-1.5 dark:bg-slate-800">
-            <option value="all">All households</option>
-            {Object.entries(HOUSEHOLD_FLAGS).map(([flag, label]) => <option key={flag} value={flag}>{label}</option>)}
-            <option value="no_current_member">No current member listed</option>
-              <option value="directory_review">Directory change needs review</option>
-              <option value="other_ward">Member of another ward</option>
-          </select></label>
-          {/* Map legend selector */}
-          <div className="flex items-center gap-1.5 text-xs text-slate-600 dark:text-slate-300">
-            <span className="font-medium text-slate-500">Map legend:</span>
-            <select
-              value={categoryFilter}
-              onChange={e => setCategoryFilter(e.target.value as FilterState['category'])}
-              className="px-2.5 py-1.5 text-xs font-medium rounded-lg border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-800 dark:text-slate-200 focus:outline-none focus:ring-2 focus:ring-blue-500"
-            >
-              <MapCategoryOptions />
-            </select>
-          </div>
-
-          {/* Status Selector */}
-          <div className="flex items-center gap-1.5 text-xs text-slate-600 dark:text-slate-300">
-            <span className="font-medium text-slate-500">Status:</span>
-            <select
-              value={statusFilter}
-              onChange={e => setStatusFilter(e.target.value)}
-              className="px-2.5 py-1.5 text-xs font-medium rounded-lg border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-800 dark:text-slate-200 focus:outline-none focus:ring-2 focus:ring-blue-500"
-            >
-              <option value="all">All Statuses</option>
-              <option value="overdue">Overdue Follow-up</option>
-              <option value="due_soon">Due This Week</option>
-              <option value="scheduled">Scheduled</option>
-              <option value="completed">Completed</option>
-              <option value="no_action">No Follow-Up Scheduled</option>
-            </select>
-          </div>
-
-          <span className="text-xs text-slate-400 ml-auto">
-            Showing <strong className="text-slate-800 dark:text-white tabular-nums">{filteredProperties.length}</strong> of {properties.length} properties
-          </span>
-        </div>}
+      <div className="p-3 sm:p-5 bg-white dark:bg-slate-900 border-b border-slate-200 dark:border-slate-800 shrink-0 space-y-2">
+        <div className="flex items-center justify-between gap-2"><h1 className="text-xl font-bold">Addresses</h1><span className="text-xs text-slate-500">{filteredProperties.length} of {properties.length}</span></div>
+        <button aria-pressed={showUnknown} onClick={() => setShowUnknown(!showUnknown)} className="min-h-11 rounded-lg border border-purple-300 px-3 py-2 text-sm font-semibold text-purple-700 dark:text-purple-300">{showUnknown ? 'Back to addresses' : 'Unknown members ('+properties.reduce((count, p) => count + (p.unknownMembers?.length ?? 0), 0)+')'}</button>
+        {!showUnknown && <AddressFilters filter={filter} onChange={onFilterChange} userName={userName} onAdd={onOpenAddProperty} />}
       </div>
-
-      {showImport && <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 p-4">
-        <div role="dialog" aria-modal="true" aria-label="Import households" className="max-h-[90vh] w-full max-w-2xl overflow-y-auto rounded-2xl bg-white p-6 dark:bg-slate-900">
-          <button onClick={() => setShowImport(false)} className="mb-3 block ml-auto rounded-lg border px-3 py-1 text-sm">Close</button>
-          <HouseholdImportPanel />
-        </div>
-      </div>}
       {showUnknown ? <UnknownMembersList properties={properties} onSelectProperty={handleSelect} onUpdateMember={onUpdateMember} /> : <>
       {/* Directory Grid */}
       <div className="flex-1 overflow-y-auto p-4 sm:p-6">

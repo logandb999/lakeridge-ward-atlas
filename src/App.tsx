@@ -1,3 +1,6 @@
+import { AddressFilters } from './components/AddressFilters';
+import { isMyAssignment } from './lib/assignmentFilters';
+import { defaultAddressFilters, matchesPropertyFilters } from './lib/propertyFilters';
 import { PropertyDetailSheet } from './components/PropertyDetailSheet';
 import { AffiliationControls } from './components/AffiliationControls';
 import { missingResidentialHomes } from './lib/residentialCoverage';
@@ -7,7 +10,9 @@ import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { Property, FilterState, UserAccount, WardRole, FollowUpItem, VisitLog } from './types';
 import { storageService, computePropertyStatus, getTodayDateString, getDaysDiffFromToday } from './services/storageService';
 import { AdminPage } from './components/AdminPage';
-import { Header } from './components/Header';
+import { Header, Navigation, type MainView } from './components/Header';
+import { AtlasSettings } from './components/AtlasSettings';
+import { AtlasHome } from './components/AtlasHome';
 import { NotificationSettings, shouldOfferNotificationSetup } from './components/NotificationSettings';
 import { MapView } from './components/MapView';
 import { BudgetedGoogleMap } from './components/BudgetedGoogleMap';
@@ -68,7 +73,8 @@ export default function App() {
     setTimeout(() => URL.revokeObjectURL(url), 1000);
   };
   const [selectedPropertyId, setSelectedPropertyId] = useState<string | null>(null);
-  const [currentView, setCurrentView] = useState<'map' | 'follow_ups' | 'directory' | 'admin' | 'household_review'>(() => new URLSearchParams(window.location.search).get('review') === 'households' ? 'household_review' : 'map');
+  const [currentView, setCurrentView] = useState<MainView | 'admin' | 'household_review'>(() => new URLSearchParams(window.location.search).get('review') === 'households' ? 'household_review' : 'home');
+  const [followUpTab,setFollowUpTab] = useState<'all_pending'|'my_role'>('my_role');
   const [reviewLocations, setReviewLocations] = useState(false);
   const [isMapExpanded, setIsMapExpanded] = useState(false);
   useEffect(() => {
@@ -123,7 +129,6 @@ export default function App() {
     return () => { cancelled = true; };
   }, [sync.user?.id, sync.access, sync.status, showGuideModal, showNotifications, isMapExpanded]);
   const [showAddPropertyModal, setShowAddPropertyModal] = useState(false);
-  const [mobileFilterOpen, setMobileFilterOpen] = useState(false);
   const [mapMode, setMapMode] = useState<'google' | 'vector'>(GOOGLE_MAPS_API_KEY ? 'google' : 'vector');
   const [quotaExceeded, setQuotaExceeded] = useState(false);
 
@@ -135,14 +140,7 @@ export default function App() {
   }, []);
 
   // Filter State
-  const [filter, setFilter] = useState<FilterState>({
-    searchQuery: '',
-    status: 'all',
-    role: 'all',
-    category: 'all',
-    affiliation: 'all',
-    pinMode: 'affiliation',
-  });
+  const [filter, setFilter] = useState<FilterState>(defaultAddressFilters);
 
   // Load properties on initial mount
   useEffect(() => {
@@ -184,6 +182,24 @@ export default function App() {
     setFilter(prev => ({ ...prev, ...updates }));
   };
 
+  const navigate = (view: MainView | 'admin' | 'household_review', propertyId: string | null = null) => {
+    if (!canLeaveHouseholdReview()) return;
+    setIsMapExpanded(false);
+    setReviewLocations(false);
+    setSelectedPropertyId(propertyId);
+    setCurrentView(view);
+    if (view !== 'household_review') {
+      const url = new URL(window.location.href);
+      if (url.searchParams.has('review')) { url.searchParams.delete('review'); window.history.replaceState(null,'',url.href); }
+    }
+  };
+  const openSelectedOnMap = (id: string) => {
+    const property = atlasProperties.find(p => p.id === id);
+    if (property && !matchesPropertyFilters(property, filter)) setFilter(defaultAddressFilters);
+    navigate('map', id);
+  };
+  const openFollowUps = (mine: boolean) => { setFollowUpTab(mine ? 'my_role' : 'all_pending'); navigate('follow_ups'); };
+  const navView = currentView === 'admin' || currentView === 'household_review' || reviewLocations ? 'settings' : currentView;
   // Follow-up & Visit Action Handlers
   // Public pins become shared records on the first edit, visit, or follow-up.
   // Opening a pin makes no database writes.
@@ -229,7 +245,8 @@ export default function App() {
   const handleAddProperty = (data: Parameters<typeof storageService.addProperty>[0]) => {
     const created = storageService.addProperty(data);
     setProperties(storageService.loadProperties());
-    setSelectedPropertyId(created.id);
+    setFilter(defaultAddressFilters);
+    navigate('map', created.id);
   };
 
   const handleClearAll = () => {
@@ -255,7 +272,7 @@ export default function App() {
     let overdue = 0;
     properties.forEach(p => {
       p.followUps.forEach(f => {
-        if (f.status === 'pending') {
+        if (f.status === 'pending' && isMyAssignment(f,currentUser.name)) {
           pending++;
           if (getDaysDiffFromToday(f.dueDate) < 0) {
             overdue++;
@@ -264,7 +281,7 @@ export default function App() {
       });
     });
     return { pendingCount: pending, overdueCount: overdue };
-  }, [properties, today]);
+  }, [properties, today, currentUser.name]);
 
   return (
     <>
@@ -300,17 +317,6 @@ export default function App() {
             </div>
           </div>
         )}
-        {sync.access === 'ready' && !isMapExpanded && (
-          <div role="status" aria-live="polite" className="shrink-0 border-b border-slate-200 bg-white px-4 py-2 text-xs sm:text-sm dark:border-slate-800 dark:bg-slate-900 flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
-            <span>{sync.status === 'saving' ? 'Saving… Keep this page open.' : sync.status === 'loading' ? 'Loading latest records…' : sync.status === 'saved' ? 'Saved to shared database' : 'Changes have not been saved'}</span>
-            <div className="flex flex-wrap items-center justify-end gap-3">
-              <span className="hidden sm:inline text-xs text-slate-500">{sync.user?.email}</span>
-              <button onClick={() => { if(sync.user?.id) markNotificationPromptSeen(sync.user.id); setNotificationOnboarding(false); setShowNotifications(true); }} className="underline">Notifications</button>
-              <button disabled={sync.status !== 'saved'} onClick={() => void storageService.reload()} className="underline disabled:opacity-40">Refresh records</button>
-              <button disabled={sync.status !== 'saved'} onClick={() => { if (canLeaveHouseholdReview()) void storageService.signOut(); }} className="underline disabled:opacity-40">Sign out</button>
-            </div>
-          </div>
-        )}
         {sync.access === 'ready' && (sync.status === 'error' || sync.status === 'conflict') && (
           <div className="fixed inset-0 z-[110] grid place-items-center bg-slate-950/80 p-4">
             <div role="alert" className="w-full max-w-lg rounded-2xl bg-white p-6 shadow-2xl dark:bg-slate-900">
@@ -328,38 +334,23 @@ export default function App() {
         )}
         <div className="contents" inert={sync.access !== 'ready' || ['error', 'conflict', 'loading'].includes(sync.status)}>
         <div className="contents" data-map-chrome>
-        <Header
-          darkMode={darkMode}
-          onToggleTheme={() => setDarkMode(value => !value)}
-          currentView={currentView === 'admin' || currentView === 'household_review' ? 'map' : currentView}
-          onViewChange={view => {
-            if (!canLeaveHouseholdReview()) return;
-            setIsMapExpanded(false);
-            setCurrentView(view);
-            setReviewLocations(false);
-          }}
-          currentUser={currentUser}
-          pendingCount={pendingCount}
-          overdueCount={overdueCount}
-          totalProperties={atlasProperties.length}
-          onOpenAdmin={sync.user?.role === 'admin' ? () => { if (canLeaveHouseholdReview()) setCurrentView('admin'); } : undefined}
-          onOpenGuide={undefined}
-        />
-
-        {canReviewLocations(sync.user) && <div className="flex shrink-0 flex-wrap gap-x-5 gap-y-2 border-b border-slate-200 bg-white px-4 py-2 dark:border-slate-800 dark:bg-slate-900">
-          <button className="text-sm font-semibold text-blue-600 dark:text-blue-300" onClick={() => { if (!canLeaveHouseholdReview()) return; setCurrentView('map'); setReviewLocations(value => !value); }}>
-            {reviewLocations ? 'Back to ward map' : 'Review approximate locations (private)'}
-          </button>
-          <button aria-pressed={currentView === 'household_review'} className="text-sm font-semibold text-blue-600 dark:text-blue-300" onClick={() => { if (!canLeaveHouseholdReview()) return; setReviewLocations(false); setCurrentView(currentView === 'household_review' ? 'map' : 'household_review'); }}>
-            {currentView === 'household_review' ? 'Back to ward map' : 'Review Spanish ward households'}
-          </button>
-        </div>}
-        {(currentView === 'map' || currentView === 'directory') && !reviewLocations && <div role="note" className="shrink-0 border-b border-sky-200 bg-sky-50 px-4 py-2 text-xs text-sky-900 dark:border-sky-900 dark:bg-sky-950 dark:text-sky-100">
-          Includes {publicHomes.length} public residential address pins without Atlas records. Names, occupancy, and affiliation are unverified. The ward outline is traced from your screenshot; edge homes are flagged for review.
-        </div>}
+        <Header currentView={navView} onViewChange={view=>view==='follow_ups'?openFollowUps(true):navigate(view)} overdueCount={overdueCount} userName={currentUser.name}
+          saved={sync.status==='saved'} statusText={sync.status==='saving'?'Saving…':sync.status==='loading'?'Loading…':'Not saved'} />
+        {(currentView === 'map' || currentView === 'directory') && !reviewLocations && <details className="shrink-0 border-b border-sky-200 bg-sky-50 px-3 py-1.5 text-xs text-sky-900 dark:border-sky-900 dark:bg-sky-950 dark:text-sky-100">
+          <summary className="cursor-pointer font-medium">Public address pins are unverified · map coverage</summary>
+          <p className="mt-1">Includes {publicHomes.length} public residential address pins without Atlas records. Names, occupancy, and affiliation are unverified. The ward outline is traced from your screenshot; edge homes are flagged for review.</p>
+        </details>}
         </div>
         {/* Main Viewport Workspace */}
         <main className="flex-1 min-h-0 min-w-0 relative overflow-hidden flex flex-col">
+          {currentView === 'home' && <AtlasHome properties={properties} name={currentUser.name}
+            onFind={()=>{setFilter(defaultAddressFilters);navigate('directory');}} onMap={()=>navigate('map')} onFollowUps={openFollowUps} onAddress={openSelectedOnMap} />}
+          {currentView === 'settings'  && sync.user && <AtlasSettings name={currentUser.name} email={sync.user.email} admin={sync.user.role==='admin'} ownerReview={canReviewLocations(sync.user)} darkMode={darkMode} busy={sync.status!=='saved'}
+            onToggleTheme={()=>setDarkMode(v=>!v)} onNotifications={()=>{markNotificationPromptSeen(sync.user!.id);setNotificationOnboarding(false);setShowNotifications(true);}}
+            onRefresh={()=>void storageService.reload()} onSignOut={()=>{if(canLeaveHouseholdReview()) void storageService.signOut();}}
+            onAdmin={()=>navigate('admin')} onSetup={()=>setShowGuideModal(true)}
+            onLocationReview={()=>{navigate('map');setReviewLocations(true);}} onHouseholdReview={()=>navigate('household_review')} />}
+          {(currentView==='admin'||currentView==='household_review'||reviewLocations) && <button className="min-h-11 px-4 py-2 text-sm text-blue-700 dark:text-blue-300 text-left border-b border-slate-200" onClick={()=>navigate('settings')}>← Back to Settings</button>}
           {currentView === 'household_review' && (canReviewLocations(sync.user) ? <React.Suspense fallback={<p className="p-6" role="status">Loading household review…</p>}><HouseholdReview apiKey={GOOGLE_MAPS_API_KEY} colorScheme={colorScheme} onDirtyChange={setHouseholdReviewDirty} /></React.Suspense> : <p className="p-6">Household review is restricted to the designated reviewer.</p>)}
           {currentView === 'admin' && sync.user?.role === 'admin' && <AdminPage email={sync.user.email} onOpenSetup={() => setShowGuideModal(true)} />}
           {/* --- View 1: Atlas Map (Primary Map-First Screen) --- */}
@@ -368,95 +359,9 @@ export default function App() {
             <div className="flex-1 min-h-0 min-w-0 flex flex-col lg:flex-row relative overflow-hidden">
               {/* Left/Center: Prominent Interactive Map Area */}
               <div className="flex-1 min-h-0 min-w-0 relative overflow-hidden flex flex-col">
-                {/* Mobile Quick Filter Header */}
-                <div data-map-chrome className="lg:hidden shrink-0 p-2.5 bg-white/95 dark:bg-slate-900/95 backdrop-blur-md border-b border-slate-200 dark:border-slate-800 z-10 flex items-center gap-2">
-                  <div className="relative min-w-0 flex-1">
-                    <Search className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
-                    <input
-                      type="text"
-                      value={filter.searchQuery}
-                      onChange={e => handleFilterChange({ searchQuery: e.target.value })}
-                      placeholder="Search address or family..."
-                      className="w-full pl-8 pr-3 py-1.5 text-xs rounded-lg border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-900 dark:text-white placeholder-slate-400 focus:outline-none focus:ring-1 focus:ring-blue-500"
-                    />
-                  </div>
-
-                  <button
-                    onClick={() => setMobileFilterOpen(!mobileFilterOpen)}
-                    className={`min-h-[36px] px-2.5 py-1.5 text-xs font-medium rounded-lg border flex items-center gap-1.5 transition-colors ${
-                      (filter.affiliation && filter.affiliation !== 'all') || filter.status !== 'all' || filter.category !== 'all' || filter.role !== 'all'
-                        ? 'bg-blue-50 border-blue-300 text-blue-700 dark:bg-blue-950 dark:border-blue-800 dark:text-blue-300'
-                        : 'border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-300'
-                    }`}
-                    aria-label="Filter Map Properties"
-                  >
-                    <SlidersHorizontal className="w-3.5 h-3.5" />
-                    <span>Filter</span>
-                  </button>
-
-                  <button
-                    onClick={() => setShowAddPropertyModal(true)}
-                    className="min-h-[36px] px-2.5 py-1.5 text-xs font-semibold rounded-lg bg-blue-600 hover:bg-blue-700 text-white flex items-center gap-1 shadow-xs transition-colors shrink-0"
-                    title="Add Residential Address"
-                  >
-                    <Plus className="w-3.5 h-3.5" />
-                    <span>Add</span>
-                  </button>
+                <div data-map-chrome className="lg:hidden shrink-0 p-2.5 bg-white dark:bg-slate-900 border-b border-slate-200 dark:border-slate-800 z-10">
+                  <AddressFilters filter={filter} onChange={handleFilterChange} userName={currentUser.name} onAdd={() => setShowAddPropertyModal(true)} map />
                 </div>
-
-                {/* Mobile Filter Drawer Dropdown */}
-                {mobileFilterOpen && !isMapExpanded && (
-                  <div className="lg:hidden shrink-0 max-h-[40%] overflow-y-auto p-3 bg-white dark:bg-slate-900 border-b border-slate-200 dark:border-slate-800 z-10 text-xs space-y-2 animate-in slide-in-from-top duration-150">
-                    <AffiliationControls filter={filter} onChange={handleFilterChange} />
-                    <div className="grid grid-cols-2 gap-2">
-                      <div>
-                        <span className="text-[10px] text-slate-500 font-medium">Status:</span>
-                        <select
-                          value={filter.status}
-                          onChange={e => handleFilterChange({ status: e.target.value as any })}
-                          className="w-full mt-0.5 px-2 py-1.5 rounded-lg border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-800 dark:text-slate-200"
-                        >
-                          <option value="all">All Statuses</option>
-                          <option value="overdue">Overdue Only</option>
-                          <option value="due_soon">Due This Week</option>
-                          <option value="scheduled">Scheduled</option>
-                          <option value="completed">Completed</option>
-                          <option value="no_action">No Follow-Up Scheduled</option>
-                        </select>
-                      </div>
-
-                      <div>
-                        <span className="text-[10px] text-slate-500 font-medium">Map legend:</span>
-                        <select
-                          value={filter.category}
-                          onChange={e => handleFilterChange({ category: e.target.value as FilterState['category'] })}
-                          className="w-full mt-0.5 px-2 py-1.5 rounded-lg border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-800 dark:text-slate-200"
-                        >
-                          <MapCategoryOptions />
-                        </select>
-                      </div>
-                    </div>
-
-                    <div className="flex justify-between items-center pt-1 border-t border-slate-100 dark:border-slate-800">
-                      <button
-                        onClick={() => {
-                          handleFilterChange({ status: 'all', category: 'all', role: 'all', affiliation: 'all', searchQuery: '' });
-                          setMobileFilterOpen(false);
-                        }}
-                        className="text-[11px] text-slate-500 hover:text-slate-800 dark:hover:text-slate-200"
-                      >
-                        Clear all filters
-                      </button>
-                      <button
-                        onClick={() => setMobileFilterOpen(false)}
-                        className="px-3 py-1 bg-blue-600 text-white rounded-lg text-xs font-medium"
-                      >
-                        Apply
-                      </button>
-                    </div>
-                  </div>
-                )}
-
                 {/* Primary Map Engine: Google Maps or Ward GIS Vector Map */}
                 <div className="flex-1 min-h-0 relative overflow-hidden">
                 {mapMode === 'google' && GOOGLE_MAPS_API_KEY && sync.access === 'ready' ? (
@@ -479,6 +384,13 @@ export default function App() {
                     hasGoogleMaps={Boolean(GOOGLE_MAPS_API_KEY)}
                     onToggleMapMode={() => setMapMode('google')}
                   />
+                )}
+                {!isMapExpanded && !selectedProperty && filter.searchQuery.trim() && (
+                  <div className="lg:hidden absolute top-1 left-2 right-2 z-30 max-h-[55%] overflow-y-auto rounded-xl bg-white dark:bg-slate-900 shadow-xl border border-slate-200 dark:border-slate-700 p-2" aria-label="Address search results">
+                    <p className="px-2 py-1 text-xs font-semibold text-slate-500">Matching addresses</p>
+                    {atlasProperties.filter(p => matchesPropertyFilters(p, filter)).slice(0,30).map(p => <button type="button" key={p.id} onClick={() => setSelectedPropertyId(p.id)} className="w-full min-h-11 text-left px-3 py-2 border-b border-slate-100 dark:border-slate-800"><strong className="block text-sm">{p.address}{p.unit ? ' · '+p.unit : ''}</strong><span className="text-xs text-slate-500">{p.occupantSummary || 'Household name unknown'}</span></button>)}
+                    {!atlasProperties.some(p => matchesPropertyFilters(p, filter)) && <p className="p-3 text-sm">No matching addresses. Try another search or clear filters.</p>}
+                  </div>
                 )}
                 <button type="button" onClick={() => setIsMapExpanded(value => !value)}
                   aria-label={isMapExpanded ? 'Restore header and footer' : 'Expand map'} aria-pressed={isMapExpanded}
@@ -511,6 +423,7 @@ export default function App() {
                 <MapSidebar
                   properties={atlasProperties}
                   filter={filter}
+                  userName={currentUser.name}
                   onFilterChange={handleFilterChange}
                   onSelectProperty={id => setSelectedPropertyId(id)}
                   onOpenAddProperty={() => setShowAddPropertyModal(true)}
@@ -545,10 +458,10 @@ export default function App() {
         {currentView === 'follow_ups' && (
           <FollowUpList
             properties={properties}
-            currentRole={currentUser.role}
-            onSelectProperty={id => setSelectedPropertyId(id)}
+            currentUserName={currentUser.name}
+            initialTab={followUpTab} key={followUpTab}
+            onSelectProperty={openSelectedOnMap}
             onToggleFollowUp={handleToggleFollowUp}
-            onNavigateToMap={() => setCurrentView('map')}
             onOpenAddProperty={() => setShowAddPropertyModal(true)}
           />
         )}
@@ -558,58 +471,14 @@ export default function App() {
           <PropertyDirectory
             onUpdateMember={handleUpdateMember}
             properties={atlasProperties}
-            onSelectProperty={id => setSelectedPropertyId(id)}
-            onNavigateToMap={() => setCurrentView('map')}
+            filter={filter} onFilterChange={handleFilterChange} userName={currentUser.name}
+            onSelectProperty={openSelectedOnMap}
             onOpenAddProperty={() => setShowAddPropertyModal(true)}
           />
         )}
       </main>
 
-      {/* Mobile Bottom Navigation Tab Bar (Thumb Zone) */}
-      <nav data-map-chrome className="mobile-navigation lg:hidden shrink-0 z-40 bg-white/95 dark:bg-slate-900/95 backdrop-blur-md border-t border-slate-200 dark:border-slate-800 flex items-center justify-around px-2">
-        <button
-          onClick={() => setCurrentView('map')}
-          className={`flex-1 flex flex-col items-center justify-center py-1 transition-colors ${
-            currentView === 'map'
-              ? 'text-blue-600 dark:text-blue-400 font-semibold'
-              : 'text-slate-500 hover:text-slate-800 dark:text-slate-400'
-          }`}
-        >
-          <MapPin className="w-5 h-5 mb-1" />
-          <span className="text-[11px]">Atlas Map</span>
-        </button>
-
-        <button
-          onClick={() => setCurrentView('follow_ups')}
-          className={`flex-1 flex flex-col items-center justify-center py-1 relative transition-colors ${
-            currentView === 'follow_ups'
-              ? 'text-blue-600 dark:text-blue-400 font-semibold'
-              : 'text-slate-500 hover:text-slate-800 dark:text-slate-400'
-          }`}
-        >
-          <div className="relative">
-            <Clock className="w-5 h-5 mb-1" />
-            {overdueCount > 0 && (
-              <span className="absolute -top-1 -right-2 px-1 py-0.2 min-w-[16px] text-center bg-rose-600 text-white rounded-full text-[9px] font-bold">
-                {overdueCount}
-              </span>
-            )}
-          </div>
-          <span className="text-[11px]">Follow-Ups</span>
-        </button>
-
-        <button
-          onClick={() => setCurrentView('directory')}
-          className={`flex-1 flex flex-col items-center justify-center py-1 transition-colors ${
-            currentView === 'directory'
-              ? 'text-blue-600 dark:text-blue-400 font-semibold'
-              : 'text-slate-500 hover:text-slate-800 dark:text-slate-400'
-          }`}
-        >
-          <BookOpen className="w-5 h-5 mb-1" />
-          <span className="text-[11px]">Addresses</span>
-        </button>
-      </nav>
+      <Navigation mobile currentView={navView} onViewChange={view=>view==='follow_ups'?openFollowUps(true):navigate(view)} overdueCount={overdueCount} />
 
       {sync.access === 'ready' && showNotifications && <NotificationSettings key={sync.user?.email} onboarding={notificationOnboarding} onClose={() => { setShowNotifications(false); setNotificationOnboarding(false); }} />}
 

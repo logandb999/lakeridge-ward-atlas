@@ -1,3 +1,4 @@
+import { matchesPropertyFilters } from '../lib/propertyFilters';
 import { affiliationTheme, matchesAffiliation } from '../lib/householdAffiliation';
 import { WardBoundaryReference } from './WardBoundaryReference';
 import { MapLegendItems } from './MapCategoryOptions';
@@ -158,36 +159,7 @@ export const GoogleMapView: React.FC<GoogleMapViewProps> = ({
   };
 
   // Check filter match
-  const matchesFilter = (property: Property): boolean => {
-    if (!matchesAffiliation(property, filter)) return false;
-    const status = computePropertyStatus(property);
-
-    if (filter.status !== 'all' && status !== filter.status) {
-      return false;
-    }
-
-    if (filter.role !== 'all') {
-      const hasRoleTask = property.followUps.some(
-        f => f.status === 'pending' && f.assignedRole === filter.role
-      );
-      if (!hasRoleTask) return false;
-    }
-
-    if (filter.category !== 'all' && mapCategory(property) !== filter.category) {
-      return false;
-    }
-
-    if (filter.searchQuery.trim()) {
-      const q = filter.searchQuery.toLowerCase();
-      const addrMatch = property.address.toLowerCase().includes(q);
-      const unitMatch = property.unit?.toLowerCase().includes(q);
-      const occupantMatch = property.occupantSummary.toLowerCase().includes(q);
-      const tagMatch = [...property.tags, ...householdLabels(property)].some(t => t.toLowerCase().includes(q));
-      if (!addrMatch && !unitMatch && !occupantMatch && !tagMatch) return false;
-    }
-
-    return true;
-  };
+  const matchesFilter = (property: Property): boolean => matchesPropertyFilters(property, filter);
 
   const selectedProperty = useMemo(() => {
     return properties.find(p => p.id === selectedPropertyId) || null;
@@ -366,11 +338,11 @@ export const GoogleMapView: React.FC<GoogleMapViewProps> = ({
       <div className="pointer-events-none absolute left-4 right-14 top-4 z-20 flex flex-wrap items-start justify-between gap-2">
         <div className="pointer-events-auto max-w-full">
           <div className="bg-white/95 dark:bg-slate-900/95 backdrop-blur-md rounded-xl shadow-md border border-slate-200 dark:border-slate-800 px-3.5 py-2 flex items-center gap-2.5 text-xs">
-            <div className="flex items-center gap-1.5 font-bold text-slate-900 dark:text-white">
+            <div className="hidden sm:flex items-center gap-1.5 font-bold text-slate-900 dark:text-white">
               <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse" />
               <span>{locationReview ? 'Location Review' : 'Google Maps Live'}</span>
             </div>
-            <span className="text-slate-300 dark:text-slate-700">|</span>
+            <span className="hidden sm:inline text-slate-300 dark:text-slate-700">|</span>
             <span className="text-slate-600 dark:text-slate-400">
               {locationReview ? `${locationReview.locations.length} review records` : <><strong className="text-slate-900 dark:text-white tabular-nums">{matchStats.matching}</strong> of {matchStats.total} addresses shown</>}
             </span>

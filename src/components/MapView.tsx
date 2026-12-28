@@ -1,3 +1,4 @@
+import { matchesPropertyFilters } from '../lib/propertyFilters';
 import { isPublicAddressProperty } from '../lib/residentialCoverage';
 import { affiliationTheme, matchesAffiliation } from '../lib/householdAffiliation';
 import { MapLegendItems } from './MapCategoryOptions';
@@ -115,41 +116,7 @@ export const MapView: React.FC<MapViewProps> = ({
   };
 
   // Check if a property matches the current filter
-  const matchesFilter = (property: Property): boolean => {
-    if (!matchesAffiliation(property, filter)) return false;
-    if (property.location || isPublicAddressProperty(property) || !hasMapLocation(property)) return false;
-    const status = computePropertyStatus(property);
-
-    // Status filter
-    if (filter.status !== 'all' && status !== filter.status) {
-      return false;
-    }
-
-    // Role filter
-    if (filter.role !== 'all') {
-      const hasRoleTask = property.followUps.some(
-        f => f.status === 'pending' && f.assignedRole === filter.role
-      );
-      if (!hasRoleTask) return false;
-    }
-
-    // Map legend filter
-    if (filter.category !== 'all' && mapCategory(property) !== filter.category) {
-      return false;
-    }
-
-    // Search query
-    if (filter.searchQuery.trim()) {
-      const q = filter.searchQuery.toLowerCase();
-      const addrMatch = property.address.toLowerCase().includes(q);
-      const unitMatch = property.unit?.toLowerCase().includes(q);
-      const occupantMatch = property.occupantSummary.toLowerCase().includes(q);
-      const tagMatch = property.tags.some(t => t.toLowerCase().includes(q));
-      if (!addrMatch && !unitMatch && !occupantMatch && !tagMatch) return false;
-    }
-
-    return true;
-  };
+  const matchesFilter = (property: Property): boolean => matchesPropertyFilters(property, filter) && !property.location && !isPublicAddressProperty(property) && hasMapLocation(property);
 
   const matchStats = useMemo(() => {
     const total = properties.length;
@@ -634,13 +601,13 @@ export const MapView: React.FC<MapViewProps> = ({
       </div>
 
       {/* Floating Match Count Banner (Top Left) */}
-      <div className="absolute top-4 left-4 z-20">
+      <div className="absolute top-4 left-4 right-20 z-20 flex pointer-events-none">
         <div className="bg-white/90 dark:bg-slate-900/90 backdrop-blur-md rounded-xl shadow-md border border-slate-200 dark:border-slate-800 px-3.5 py-2 flex items-center gap-3 text-xs">
-          <div className="flex items-center gap-1.5 font-medium text-slate-800 dark:text-slate-100">
+          <div className="hidden sm:flex items-center gap-1.5 font-medium text-slate-800 dark:text-slate-100">
             <Home className="w-4 h-4 text-blue-600 dark:text-blue-400" />
             <span>Lakeridge Ward Atlas</span>
           </div>
-          <span className="text-slate-300 dark:text-slate-700">|</span>
+          <span className="hidden sm:inline text-slate-300 dark:text-slate-700">|</span>
           <span className="text-slate-600 dark:text-slate-400">
             <strong className="text-slate-900 dark:text-white tabular-nums">{matchStats.matching}</strong> of {matchStats.total} addresses shown
           </span>
