@@ -1,7 +1,8 @@
 import React, { useState, useMemo } from 'react';
 import { Property, WardRole, FollowUpItem } from '../types';
 import { formatDueDateLabel, getTodayDateString, getDaysDiffFromToday } from '../services/storageService';
-import { getRoleLabel, getRoleColor } from '../data/roles';
+import { getRoleLabel, getRoleColor, WARD_ROLES } from '../data/roles';
+import { isMyAssignment } from '../lib/assignmentFilters';
 import {
   CheckCircle2,
   Circle,
@@ -17,7 +18,8 @@ import {
 
 interface FollowUpListProps {
   properties: Property[];
-  currentRole: WardRole;
+  currentUserName: string;
+  initialTab?: TabType;
   onSelectProperty: (propertyId: string) => void;
   onToggleFollowUp: (propertyId: string, followUpId: string) => void;
   onNavigateToMap: () => void;
@@ -28,14 +30,16 @@ type TabType = 'all_pending' | 'overdue' | 'due_soon' | 'my_role' | 'completed';
 
 export const FollowUpList: React.FC<FollowUpListProps> = ({
   properties,
-  currentRole,
+  currentUserName,
+  initialTab = 'all_pending',
   onSelectProperty,
   onToggleFollowUp,
   onNavigateToMap,
   onOpenAddProperty,
 }) => {
-  const [activeTab, setActiveTab] = useState<TabType>('all_pending');
+  const [activeTab, setActiveTab] = useState<TabType>(initialTab);
   const [search, setSearch] = useState('');
+  const [organization, setOrganization] = useState<WardRole>('all');
 
   // Extract all follow-up items with property context
   const allItems = useMemo(() => {
@@ -55,14 +59,15 @@ export const FollowUpList: React.FC<FollowUpListProps> = ({
 
   // Tab counts
   const counts = useMemo(() => {
-    const pending = allItems.filter(i => i.status === 'pending');
+    const scoped = organization === 'all' ? allItems : allItems.filter(i => i.assignedRole === organization);
+    const pending = scoped.filter(i => i.status === 'pending');
     const overdue = pending.filter(i => getDaysDiffFromToday(i.dueDate) < 0);
     const dueSoon = pending.filter(i => {
       const diff = getDaysDiffFromToday(i.dueDate);
       return diff >= 0 && diff <= 7;
     });
-    const myRole = pending.filter(i => currentRole === 'all' || i.assignedRole === currentRole);
-    const completed = allItems.filter(i => i.status === 'completed');
+    const myRole = pending.filter(i => isMyAssignment(i, currentUserName));
+    const completed = scoped.filter(i => i.status === 'completed');
 
     return {
       all_pending: pending.length,
@@ -71,7 +76,7 @@ export const FollowUpList: React.FC<FollowUpListProps> = ({
       my_role: myRole.length,
       completed: completed.length,
     };
-  }, [allItems, currentRole]);
+  }, [allItems, currentUserName, organization]);
 
   // Filtered items
   const filteredItems = useMemo(() => {
@@ -88,10 +93,12 @@ export const FollowUpList: React.FC<FollowUpListProps> = ({
         return i.status === 'pending' && diff >= 0 && diff <= 7;
       });
     } else if (activeTab === 'my_role') {
-      result = result.filter(i => i.status === 'pending' && (currentRole === 'all' || i.assignedRole === currentRole));
+      result = result.filter(i => i.status === 'pending' && (isMyAssignment(i, currentUserName)));
     } else if (activeTab === 'completed') {
       result = result.filter(i => i.status === 'completed');
     }
+
+    if (organization !== 'all') result = result.filter(i => i.assignedRole === organization);
 
     // Filter by search text
     if (search.trim()) {
@@ -112,7 +119,7 @@ export const FollowUpList: React.FC<FollowUpListProps> = ({
       }
       return a.dueDate.localeCompare(b.dueDate);
     });
-  }, [allItems, activeTab, search, currentRole]);
+  }, [allItems, activeTab, search, currentUserName, organization]);
 
   const handleJumpToProperty = (propertyId: string) => {
     onSelectProperty(propertyId);
@@ -126,10 +133,10 @@ export const FollowUpList: React.FC<FollowUpListProps> = ({
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 mb-4">
           <div>
             <h1 className="text-xl sm:text-2xl font-bold text-slate-900 dark:text-white tracking-tight">
-              Ward Follow-Up Items
+              Follow-ups
             </h1>
             <p className="text-xs sm:text-sm text-slate-500 mt-1">
-              Residential coordination, assignments, and pending visits across all ward organizations.
+              Manage visits and assignments.
             </p>
           </div>
 
@@ -146,11 +153,16 @@ export const FollowUpList: React.FC<FollowUpListProps> = ({
           </div>
         </div>
 
+        <label className="flex items-center gap-2 text-xs text-slate-600 dark:text-slate-300 mb-2">Organization
+          <select value={organization} onChange={event => setOrganization(event.target.value as WardRole)} className="min-h-11 min-w-0 max-w-full rounded-lg border border-slate-300 bg-white px-2 text-sm dark:border-slate-700 dark:bg-slate-800">
+            {WARD_ROLES.map(role => <option key={role.id} value={role.id}>{role.label}</option>)}
+          </select>
+        </label>
         {/* Segmented Filter Control */}
-        <div className="flex items-center gap-1.5 overflow-x-auto pb-1 no-scrollbar">
+        <div className="grid grid-cols-3 gap-1.5 pb-1 sm:flex sm:flex-wrap">
           <button
-            onClick={() => setActiveTab('all_pending')}
-            className={`px-3.5 py-2 rounded-xl text-xs font-semibold whitespace-nowrap transition-colors flex items-center gap-1.5 ${
+            onClick={() => setActiveTab('all_pending')} aria-pressed={activeTab === 'all_pending'}
+            className={`min-h-11 px-2 py-1.5 rounded-xl text-xs font-semibold transition-colors flex items-center justify-center gap-1.5 ${
               activeTab === 'all_pending'
                 ? 'bg-slate-900 text-white dark:bg-white dark:text-slate-900 shadow-xs'
                 : 'bg-slate-100 text-slate-600 hover:bg-slate-200 dark:bg-slate-800 dark:text-slate-300'
@@ -163,8 +175,8 @@ export const FollowUpList: React.FC<FollowUpListProps> = ({
           </button>
 
           <button
-            onClick={() => setActiveTab('overdue')}
-            className={`px-3.5 py-2 rounded-xl text-xs font-semibold whitespace-nowrap transition-colors flex items-center gap-1.5 ${
+            onClick={() => setActiveTab('overdue')} aria-pressed={activeTab === 'overdue'}
+            className={`min-h-11 px-2 py-1.5 rounded-xl text-xs font-semibold transition-colors flex items-center justify-center gap-1.5 ${
               activeTab === 'overdue'
                 ? 'bg-rose-600 text-white shadow-xs'
                 : 'bg-rose-50 text-rose-700 hover:bg-rose-100 dark:bg-rose-950/40 dark:text-rose-300'
@@ -178,8 +190,8 @@ export const FollowUpList: React.FC<FollowUpListProps> = ({
           </button>
 
           <button
-            onClick={() => setActiveTab('due_soon')}
-            className={`px-3.5 py-2 rounded-xl text-xs font-semibold whitespace-nowrap transition-colors flex items-center gap-1.5 ${
+            onClick={() => setActiveTab('due_soon')} aria-pressed={activeTab === 'due_soon'}
+            className={`min-h-11 px-2 py-1.5 rounded-xl text-xs font-semibold transition-colors flex items-center justify-center gap-1.5 ${
               activeTab === 'due_soon'
                 ? 'bg-amber-600 text-white shadow-xs'
                 : 'bg-amber-50 text-amber-700 hover:bg-amber-100 dark:bg-amber-950/40 dark:text-amber-300'
@@ -193,22 +205,22 @@ export const FollowUpList: React.FC<FollowUpListProps> = ({
           </button>
 
           <button
-            onClick={() => setActiveTab('my_role')}
-            className={`px-3.5 py-2 rounded-xl text-xs font-semibold whitespace-nowrap transition-colors flex items-center gap-1.5 ${
+            onClick={() => setActiveTab('my_role')} aria-pressed={activeTab === 'my_role'}
+            className={`min-h-11 px-2 py-1.5 rounded-xl text-xs font-semibold transition-colors flex items-center justify-center gap-1.5 ${
               activeTab === 'my_role'
                 ? 'bg-blue-600 text-white shadow-xs'
                 : 'bg-blue-50 text-blue-700 hover:bg-blue-100 dark:bg-blue-950/40 dark:text-blue-300'
             }`}
           >
-            <span>Assigned to My Role</span>
+            <span>My assignments</span>
             <span className="text-[10px] px-1.5 py-0.2 rounded-full bg-white/20">
               {counts.my_role}
             </span>
           </button>
 
           <button
-            onClick={() => setActiveTab('completed')}
-            className={`px-3.5 py-2 rounded-xl text-xs font-semibold whitespace-nowrap transition-colors flex items-center gap-1.5 ${
+            onClick={() => setActiveTab('completed')} aria-pressed={activeTab === 'completed'}
+            className={`min-h-11 px-2 py-1.5 rounded-xl text-xs font-semibold transition-colors flex items-center justify-center gap-1.5 ${
               activeTab === 'completed'
                 ? 'bg-emerald-600 text-white shadow-xs'
                 : 'bg-slate-100 text-slate-600 hover:bg-slate-200 dark:bg-slate-800 dark:text-slate-300'

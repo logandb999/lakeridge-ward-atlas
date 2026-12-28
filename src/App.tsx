@@ -545,7 +545,7 @@ export default function App() {
         {currentView === 'follow_ups' && (
           <FollowUpList
             properties={properties}
-            currentRole={currentUser.role}
+            currentUserName={currentUser.name}
             onSelectProperty={id => setSelectedPropertyId(id)}
             onToggleFollowUp={handleToggleFollowUp}
             onNavigateToMap={() => setCurrentView('map')}
