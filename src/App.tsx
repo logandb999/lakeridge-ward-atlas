@@ -1,4 +1,5 @@
 import { AddressFilters } from './components/AddressFilters';
+import { isMyAssignment } from './lib/assignmentFilters';
 import { defaultAddressFilters, matchesPropertyFilters } from './lib/propertyFilters';
 import { PropertyDetailSheet } from './components/PropertyDetailSheet';
 import { AffiliationControls } from './components/AffiliationControls';
@@ -11,6 +12,7 @@ import { storageService, computePropertyStatus, getTodayDateString, getDaysDiffF
 import { AdminPage } from './components/AdminPage';
 import { Header, Navigation, type MainView } from './components/Header';
 import { AtlasSettings } from './components/AtlasSettings';
+import { AtlasHome } from './components/AtlasHome';
 import { NotificationSettings, shouldOfferNotificationSetup } from './components/NotificationSettings';
 import { MapView } from './components/MapView';
 import { BudgetedGoogleMap } from './components/BudgetedGoogleMap';
@@ -71,7 +73,8 @@ export default function App() {
     setTimeout(() => URL.revokeObjectURL(url), 1000);
   };
   const [selectedPropertyId, setSelectedPropertyId] = useState<string | null>(null);
-  const [currentView, setCurrentView] = useState<MainView | 'admin' | 'household_review'>(() => new URLSearchParams(window.location.search).get('review') === 'households' ? 'household_review' : 'map');
+  const [currentView, setCurrentView] = useState<MainView | 'admin' | 'household_review'>(() => new URLSearchParams(window.location.search).get('review') === 'households' ? 'household_review' : 'home');
+  const [followUpTab,setFollowUpTab] = useState<'all_pending'|'my_role'>('my_role');
   const [reviewLocations, setReviewLocations] = useState(false);
   const [isMapExpanded, setIsMapExpanded] = useState(false);
   useEffect(() => {
@@ -195,6 +198,7 @@ export default function App() {
     if (property && !matchesPropertyFilters(property, filter)) setFilter(defaultAddressFilters);
     navigate('map', id);
   };
+  const openFollowUps = (mine: boolean) => { setFollowUpTab(mine ? 'my_role' : 'all_pending'); navigate('follow_ups'); };
   const navView = currentView === 'admin' || currentView === 'household_review' || reviewLocations ? 'settings' : currentView;
   // Follow-up & Visit Action Handlers
   // Public pins become shared records on the first edit, visit, or follow-up.
@@ -268,7 +272,7 @@ export default function App() {
     let overdue = 0;
     properties.forEach(p => {
       p.followUps.forEach(f => {
-        if (f.status === 'pending') {
+        if (f.status === 'pending' && isMyAssignment(f,currentUser.name)) {
           pending++;
           if (getDaysDiffFromToday(f.dueDate) < 0) {
             overdue++;
@@ -277,7 +281,7 @@ export default function App() {
       });
     });
     return { pendingCount: pending, overdueCount: overdue };
-  }, [properties, today]);
+  }, [properties, today, currentUser.name]);
 
   return (
     <>
@@ -330,7 +334,7 @@ export default function App() {
         )}
         <div className="contents" inert={sync.access !== 'ready' || ['error', 'conflict', 'loading'].includes(sync.status)}>
         <div className="contents" data-map-chrome>
-        <Header currentView={navView} onViewChange={navigate} overdueCount={overdueCount} userName={currentUser.name}
+        <Header currentView={navView} onViewChange={view=>view==='follow_ups'?openFollowUps(true):navigate(view)} overdueCount={overdueCount} userName={currentUser.name}
           saved={sync.status==='saved'} statusText={sync.status==='saving'?'Saving…':sync.status==='loading'?'Loading…':'Not saved'} />
         {(currentView === 'map' || currentView === 'directory') && !reviewLocations && <details className="shrink-0 border-b border-sky-200 bg-sky-50 px-3 py-1.5 text-xs text-sky-900 dark:border-sky-900 dark:bg-sky-950 dark:text-sky-100">
           <summary className="cursor-pointer font-medium">Public address pins are unverified · map coverage</summary>
@@ -339,7 +343,9 @@ export default function App() {
         </div>
         {/* Main Viewport Workspace */}
         <main className="flex-1 min-h-0 min-w-0 relative overflow-hidden flex flex-col">
-          {currentView === 'settings' && sync.user && <AtlasSettings name={currentUser.name} email={sync.user.email} admin={sync.user.role==='admin'} ownerReview={canReviewLocations(sync.user)} darkMode={darkMode} busy={sync.status!=='saved'}
+          {currentView === 'home' && <AtlasHome properties={properties} name={currentUser.name}
+            onFind={()=>{setFilter(defaultAddressFilters);navigate('directory');}} onMap={()=>navigate('map')} onFollowUps={openFollowUps} onAddress={openSelectedOnMap} />}
+          {currentView === 'settings'  && sync.user && <AtlasSettings name={currentUser.name} email={sync.user.email} admin={sync.user.role==='admin'} ownerReview={canReviewLocations(sync.user)} darkMode={darkMode} busy={sync.status!=='saved'}
             onToggleTheme={()=>setDarkMode(v=>!v)} onNotifications={()=>{markNotificationPromptSeen(sync.user!.id);setNotificationOnboarding(false);setShowNotifications(true);}}
             onRefresh={()=>void storageService.reload()} onSignOut={()=>{if(canLeaveHouseholdReview()) void storageService.signOut();}}
             onAdmin={()=>navigate('admin')} onSetup={()=>setShowGuideModal(true)}
@@ -453,6 +459,7 @@ export default function App() {
           <FollowUpList
             properties={properties}
             currentUserName={currentUser.name}
+            initialTab={followUpTab} key={followUpTab}
             onSelectProperty={openSelectedOnMap}
             onToggleFollowUp={handleToggleFollowUp}
             onOpenAddProperty={() => setShowAddPropertyModal(true)}
@@ -471,7 +478,7 @@ export default function App() {
         )}
       </main>
 
-      <Navigation mobile currentView={navView} onViewChange={navigate} overdueCount={overdueCount} />
+      <Navigation mobile currentView={navView} onViewChange={view=>view==='follow_ups'?openFollowUps(true):navigate(view)} overdueCount={overdueCount} />
 
       {sync.access === 'ready' && showNotifications && <NotificationSettings key={sync.user?.email} onboarding={notificationOnboarding} onClose={() => { setShowNotifications(false); setNotificationOnboarding(false); }} />}
 

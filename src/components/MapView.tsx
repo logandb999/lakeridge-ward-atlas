@@ -601,13 +601,13 @@ export const MapView: React.FC<MapViewProps> = ({
       </div>
 
       {/* Floating Match Count Banner (Top Left) */}
-      <div className="absolute top-4 left-4 z-20">
+      <div className="absolute top-4 left-4 right-20 z-20 flex pointer-events-none">
         <div className="bg-white/90 dark:bg-slate-900/90 backdrop-blur-md rounded-xl shadow-md border border-slate-200 dark:border-slate-800 px-3.5 py-2 flex items-center gap-3 text-xs">
-          <div className="flex items-center gap-1.5 font-medium text-slate-800 dark:text-slate-100">
+          <div className="hidden sm:flex items-center gap-1.5 font-medium text-slate-800 dark:text-slate-100">
             <Home className="w-4 h-4 text-blue-600 dark:text-blue-400" />
             <span>Lakeridge Ward Atlas</span>
           </div>
-          <span className="text-slate-300 dark:text-slate-700">|</span>
+          <span className="hidden sm:inline text-slate-300 dark:text-slate-700">|</span>
           <span className="text-slate-600 dark:text-slate-400">
             <strong className="text-slate-900 dark:text-white tabular-nums">{matchStats.matching}</strong> of {matchStats.total} addresses shown
           </span>
