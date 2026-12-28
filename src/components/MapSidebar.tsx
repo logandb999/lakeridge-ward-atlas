@@ -1,3 +1,5 @@
+import { AddressFilters } from './AddressFilters';
+import { matchesPropertyFilters } from '../lib/propertyFilters';
 import { matchesAffiliation } from '../lib/householdAffiliation';
 import { AffiliationControls } from './AffiliationControls';
 import { householdLabels } from '../lib/householdFlags';
@@ -22,6 +24,7 @@ import {
 interface MapSidebarProps {
   properties: Property[];
   filter: FilterState;
+  userName: string;
   onFilterChange: (updates: Partial<FilterState>) => void;
   onSelectProperty: (id: string) => void;
   onOpenAddProperty?: () => void;
@@ -30,53 +33,12 @@ interface MapSidebarProps {
 export const MapSidebar: React.FC<MapSidebarProps> = ({
   properties,
   filter,
+  userName,
   onFilterChange,
   onSelectProperty,
   onOpenAddProperty,
 }) => {
-  // Count by status
-  const statusCounts = React.useMemo(() => {
-    let overdue = 0;
-    let dueSoon = 0;
-    let scheduled = 0;
-    let completed = 0;
-    let noAction = 0;
-
-    properties.forEach(p => {
-      const s = computePropertyStatus(p);
-      if (s === 'overdue') overdue++;
-      else if (s === 'due_soon') dueSoon++;
-      else if (s === 'scheduled') scheduled++;
-      else if (s === 'completed') completed++;
-      else if (s === 'no_action') noAction++;
-    });
-
-    return { overdue, dueSoon, scheduled, completed, noAction };
-  }, [properties]);
-
-  // Filtered properties
-  const filteredList = React.useMemo(() => {
-    return properties.filter(p => {
-      if (!matchesAffiliation(p, filter)) return false;
-      const s = computePropertyStatus(p);
-      if (filter.status !== 'all' && s !== filter.status) return false;
-      if (filter.category !== 'all' && mapCategory(p) !== filter.category) return false;
-      if (filter.role !== 'all') {
-        const hasRole = p.followUps.some(f => f.status === 'pending' && f.assignedRole === filter.role);
-        if (!hasRole) return false;
-      }
-      if (filter.searchQuery.trim()) {
-        const q = filter.searchQuery.toLowerCase();
-        const mAddr = p.address.toLowerCase().includes(q);
-        const mUnit = p.unit?.toLowerCase().includes(q);
-        const mOcc = p.occupantSummary.toLowerCase().includes(q);
-        const mTag = [...p.tags, ...householdLabels(p)].some(t => t.toLowerCase().includes(q));
-        if (!mAddr && !mUnit && !mOcc && !mTag) return false;
-      }
-      return true;
-    });
-  }, [properties, filter]);
-
+  const filteredList = React.useMemo(() => properties.filter(p => matchesPropertyFilters(p, filter)), [properties, filter]);
   return (
     <div className="flex flex-col h-full bg-white dark:bg-slate-900 border-l border-slate-200 dark:border-slate-800 overflow-hidden">
       {/* Top Search & Filter Bar */}
@@ -100,100 +62,7 @@ export const MapSidebar: React.FC<MapSidebarProps> = ({
           )}
         </div>
 
-        {/* Search */}
-        <div className="relative">
-          <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
-          <input
-            type="text"
-            value={filter.searchQuery}
-            onChange={e => onFilterChange({ searchQuery: e.target.value })}
-            placeholder="Search address, family, or tags..."
-            className="w-full pl-9 pr-3.5 py-2 text-xs sm:text-sm rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-white placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-blue-500"
-          />
-        </div>
-
-        <AffiliationControls filter={filter} onChange={onFilterChange} />
-        {/* Secondary filters: role and map legend */}
-        <div className="grid grid-cols-2 gap-2 text-xs">
-          <div>
-            <label className="block text-[11px] font-semibold text-slate-500 mb-1">
-              Filter by Role:
-            </label>
-            <select
-              value={filter.role}
-              onChange={e => onFilterChange({ role: e.target.value as WardRole })}
-              className="w-full px-2.5 py-1.5 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-800 dark:text-slate-200 focus:outline-none focus:ring-1 focus:ring-blue-500 truncate"
-            >
-              {WARD_ROLES.map(r => (
-                <option key={r.id} value={r.id}>
-                  {r.shortLabel}
-                </option>
-              ))}
-            </select>
-          </div>
-
-          <div>
-            <label className="block text-[11px] font-semibold text-slate-500 mb-1">
-              Map legend:
-            </label>
-            <select
-              value={filter.category}
-              onChange={e => onFilterChange({ category: e.target.value as FilterState['category'] })}
-              className="w-full px-2.5 py-1.5 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-800 dark:text-slate-200 focus:outline-none focus:ring-1 focus:ring-blue-500 truncate"
-            >
-              <MapCategoryOptions />
-            </select>
-          </div>
-        </div>
-
-        {/* Status Pills Tabs (Functional filter buttons) */}
-        <div className="flex items-center gap-1.5 overflow-x-auto pb-1 no-scrollbar text-xs">
-          <button
-            onClick={() => onFilterChange({ status: 'all' })}
-            className={`px-3 py-1.5 rounded-lg font-medium whitespace-nowrap transition-colors ${
-              filter.status === 'all'
-                ? 'bg-slate-900 text-white dark:bg-white dark:text-slate-900 shadow-xs'
-                : 'bg-slate-200/70 text-slate-700 hover:bg-slate-200 dark:bg-slate-800 dark:text-slate-300'
-            }`}
-          >
-            All ({properties.length})
-          </button>
-
-          <button
-            onClick={() => onFilterChange({ status: 'overdue' })}
-            className={`px-2.5 py-1.5 rounded-lg font-medium whitespace-nowrap transition-colors flex items-center gap-1 ${
-              filter.status === 'overdue'
-                ? 'bg-rose-600 text-white shadow-xs'
-                : 'bg-rose-50 text-rose-700 hover:bg-rose-100 dark:bg-rose-950/40 dark:text-rose-300'
-            }`}
-          >
-            <span className="w-2 h-2 rounded-full bg-rose-600 dark:bg-rose-400" />
-            <span>Overdue ({statusCounts.overdue})</span>
-          </button>
-
-          <button
-            onClick={() => onFilterChange({ status: 'due_soon' })}
-            className={`px-2.5 py-1.5 rounded-lg font-medium whitespace-nowrap transition-colors flex items-center gap-1 ${
-              filter.status === 'due_soon'
-                ? 'bg-amber-600 text-white shadow-xs'
-                : 'bg-amber-50 text-amber-700 hover:bg-amber-100 dark:bg-amber-950/40 dark:text-amber-300'
-            }`}
-          >
-            <span className="w-2 h-2 rounded-full bg-amber-500" />
-            <span>Due Soon ({statusCounts.dueSoon})</span>
-          </button>
-
-          <button
-            onClick={() => onFilterChange({ status: 'no_action' })}
-            className={`px-2.5 py-1.5 rounded-lg font-medium whitespace-nowrap transition-colors ${
-              filter.status === 'no_action'
-                ? 'bg-slate-800 text-white dark:bg-slate-200 dark:text-slate-900'
-                : 'bg-slate-200/70 text-slate-600 hover:bg-slate-200 dark:bg-slate-800 dark:text-slate-300'
-            }`}
-          >
-            No Action ({statusCounts.noAction})
-          </button>
-        </div>
+        <AddressFilters filter={filter} onChange={onFilterChange} userName={userName} map />
       </div>
 
       {/* Property List in sidebar */}

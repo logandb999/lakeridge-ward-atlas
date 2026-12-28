@@ -1,3 +1,4 @@
+import { matchesPropertyFilters } from '../lib/propertyFilters';
 import { isPublicAddressProperty } from '../lib/residentialCoverage';
 import { affiliationTheme, matchesAffiliation } from '../lib/householdAffiliation';
 import { MapLegendItems } from './MapCategoryOptions';
@@ -115,41 +116,7 @@ export const MapView: React.FC<MapViewProps> = ({
   };
 
   // Check if a property matches the current filter
-  const matchesFilter = (property: Property): boolean => {
-    if (!matchesAffiliation(property, filter)) return false;
-    if (property.location || isPublicAddressProperty(property) || !hasMapLocation(property)) return false;
-    const status = computePropertyStatus(property);
-
-    // Status filter
-    if (filter.status !== 'all' && status !== filter.status) {
-      return false;
-    }
-
-    // Role filter
-    if (filter.role !== 'all') {
-      const hasRoleTask = property.followUps.some(
-        f => f.status === 'pending' && f.assignedRole === filter.role
-      );
-      if (!hasRoleTask) return false;
-    }
-
-    // Map legend filter
-    if (filter.category !== 'all' && mapCategory(property) !== filter.category) {
-      return false;
-    }
-
-    // Search query
-    if (filter.searchQuery.trim()) {
-      const q = filter.searchQuery.toLowerCase();
-      const addrMatch = property.address.toLowerCase().includes(q);
-      const unitMatch = property.unit?.toLowerCase().includes(q);
-      const occupantMatch = property.occupantSummary.toLowerCase().includes(q);
-      const tagMatch = property.tags.some(t => t.toLowerCase().includes(q));
-      if (!addrMatch && !unitMatch && !occupantMatch && !tagMatch) return false;
-    }
-
-    return true;
-  };
+  const matchesFilter = (property: Property): boolean => matchesPropertyFilters(property, filter) && !property.location && !isPublicAddressProperty(property) && hasMapLocation(property);
 
   const matchStats = useMemo(() => {
     const total = properties.length;

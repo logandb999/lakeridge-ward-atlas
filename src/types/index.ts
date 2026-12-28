@@ -107,6 +107,8 @@ export interface Property {
 export interface FilterState {
   affiliation?: 'all' | HouseholdAffiliation;
   pinMode?: 'affiliation' | 'follow_up';
+  flag?: string;
+  assignedTo?: string;
   searchQuery: string;
   status: 'all' | FollowUpStatus;
   role: WardRole;

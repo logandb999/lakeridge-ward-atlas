@@ -1,3 +1,5 @@
+import { AddressFilters } from './components/AddressFilters';
+import { defaultAddressFilters, matchesPropertyFilters } from './lib/propertyFilters';
 import { PropertyDetailSheet } from './components/PropertyDetailSheet';
 import { AffiliationControls } from './components/AffiliationControls';
 import { missingResidentialHomes } from './lib/residentialCoverage';
@@ -135,14 +137,7 @@ export default function App() {
   }, []);
 
   // Filter State
-  const [filter, setFilter] = useState<FilterState>({
-    searchQuery: '',
-    status: 'all',
-    role: 'all',
-    category: 'all',
-    affiliation: 'all',
-    pinMode: 'affiliation',
-  });
+  const [filter, setFilter] = useState<FilterState>(defaultAddressFilters);
 
   // Load properties on initial mount
   useEffect(() => {
@@ -368,95 +363,9 @@ export default function App() {
             <div className="flex-1 min-h-0 min-w-0 flex flex-col lg:flex-row relative overflow-hidden">
               {/* Left/Center: Prominent Interactive Map Area */}
               <div className="flex-1 min-h-0 min-w-0 relative overflow-hidden flex flex-col">
-                {/* Mobile Quick Filter Header */}
-                <div data-map-chrome className="lg:hidden shrink-0 p-2.5 bg-white/95 dark:bg-slate-900/95 backdrop-blur-md border-b border-slate-200 dark:border-slate-800 z-10 flex items-center gap-2">
-                  <div className="relative min-w-0 flex-1">
-                    <Search className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
-                    <input
-                      type="text"
-                      value={filter.searchQuery}
-                      onChange={e => handleFilterChange({ searchQuery: e.target.value })}
-                      placeholder="Search address or family..."
-                      className="w-full pl-8 pr-3 py-1.5 text-xs rounded-lg border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-900 dark:text-white placeholder-slate-400 focus:outline-none focus:ring-1 focus:ring-blue-500"
-                    />
-                  </div>
-
-                  <button
-                    onClick={() => setMobileFilterOpen(!mobileFilterOpen)}
-                    className={`min-h-[36px] px-2.5 py-1.5 text-xs font-medium rounded-lg border flex items-center gap-1.5 transition-colors ${
-                      (filter.affiliation && filter.affiliation !== 'all') || filter.status !== 'all' || filter.category !== 'all' || filter.role !== 'all'
-                        ? 'bg-blue-50 border-blue-300 text-blue-700 dark:bg-blue-950 dark:border-blue-800 dark:text-blue-300'
-                        : 'border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-300'
-                    }`}
-                    aria-label="Filter Map Properties"
-                  >
-                    <SlidersHorizontal className="w-3.5 h-3.5" />
-                    <span>Filter</span>
-                  </button>
-
-                  <button
-                    onClick={() => setShowAddPropertyModal(true)}
-                    className="min-h-[36px] px-2.5 py-1.5 text-xs font-semibold rounded-lg bg-blue-600 hover:bg-blue-700 text-white flex items-center gap-1 shadow-xs transition-colors shrink-0"
-                    title="Add Residential Address"
-                  >
-                    <Plus className="w-3.5 h-3.5" />
-                    <span>Add</span>
-                  </button>
+                <div data-map-chrome className="lg:hidden shrink-0 p-2.5 bg-white dark:bg-slate-900 border-b border-slate-200 dark:border-slate-800 z-10">
+                  <AddressFilters filter={filter} onChange={handleFilterChange} userName={currentUser.name} onAdd={() => setShowAddPropertyModal(true)} map />
                 </div>
-
-                {/* Mobile Filter Drawer Dropdown */}
-                {mobileFilterOpen && !isMapExpanded && (
-                  <div className="lg:hidden shrink-0 max-h-[40%] overflow-y-auto p-3 bg-white dark:bg-slate-900 border-b border-slate-200 dark:border-slate-800 z-10 text-xs space-y-2 animate-in slide-in-from-top duration-150">
-                    <AffiliationControls filter={filter} onChange={handleFilterChange} />
-                    <div className="grid grid-cols-2 gap-2">
-                      <div>
-                        <span className="text-[10px] text-slate-500 font-medium">Status:</span>
-                        <select
-                          value={filter.status}
-                          onChange={e => handleFilterChange({ status: e.target.value as any })}
-                          className="w-full mt-0.5 px-2 py-1.5 rounded-lg border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-800 dark:text-slate-200"
-                        >
-                          <option value="all">All Statuses</option>
-                          <option value="overdue">Overdue Only</option>
-                          <option value="due_soon">Due This Week</option>
-                          <option value="scheduled">Scheduled</option>
-                          <option value="completed">Completed</option>
-                          <option value="no_action">No Follow-Up Scheduled</option>
-                        </select>
-                      </div>
-
-                      <div>
-                        <span className="text-[10px] text-slate-500 font-medium">Map legend:</span>
-                        <select
-                          value={filter.category}
-                          onChange={e => handleFilterChange({ category: e.target.value as FilterState['category'] })}
-                          className="w-full mt-0.5 px-2 py-1.5 rounded-lg border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-800 dark:text-slate-200"
-                        >
-                          <MapCategoryOptions />
-                        </select>
-                      </div>
-                    </div>
-
-                    <div className="flex justify-between items-center pt-1 border-t border-slate-100 dark:border-slate-800">
-                      <button
-                        onClick={() => {
-                          handleFilterChange({ status: 'all', category: 'all', role: 'all', affiliation: 'all', searchQuery: '' });
-                          setMobileFilterOpen(false);
-                        }}
-                        className="text-[11px] text-slate-500 hover:text-slate-800 dark:hover:text-slate-200"
-                      >
-                        Clear all filters
-                      </button>
-                      <button
-                        onClick={() => setMobileFilterOpen(false)}
-                        className="px-3 py-1 bg-blue-600 text-white rounded-lg text-xs font-medium"
-                      >
-                        Apply
-                      </button>
-                    </div>
-                  </div>
-                )}
-
                 {/* Primary Map Engine: Google Maps or Ward GIS Vector Map */}
                 <div className="flex-1 min-h-0 relative overflow-hidden">
                 {mapMode === 'google' && GOOGLE_MAPS_API_KEY && sync.access === 'ready' ? (
@@ -479,6 +388,13 @@ export default function App() {
                     hasGoogleMaps={Boolean(GOOGLE_MAPS_API_KEY)}
                     onToggleMapMode={() => setMapMode('google')}
                   />
+                )}
+                {!isMapExpanded && !selectedProperty && filter.searchQuery.trim() && (
+                  <div className="lg:hidden absolute top-1 left-2 right-2 z-30 max-h-[55%] overflow-y-auto rounded-xl bg-white dark:bg-slate-900 shadow-xl border border-slate-200 dark:border-slate-700 p-2" aria-label="Address search results">
+                    <p className="px-2 py-1 text-xs font-semibold text-slate-500">Matching addresses</p>
+                    {atlasProperties.filter(p => matchesPropertyFilters(p, filter)).slice(0,30).map(p => <button type="button" key={p.id} onClick={() => setSelectedPropertyId(p.id)} className="w-full min-h-11 text-left px-3 py-2 border-b border-slate-100 dark:border-slate-800"><strong className="block text-sm">{p.address}{p.unit ? ' · '+p.unit : ''}</strong><span className="text-xs text-slate-500">{p.occupantSummary || 'Household name unknown'}</span></button>)}
+                    {!atlasProperties.some(p => matchesPropertyFilters(p, filter)) && <p className="p-3 text-sm">No matching addresses. Try another search or clear filters.</p>}
+                  </div>
                 )}
                 <button type="button" onClick={() => setIsMapExpanded(value => !value)}
                   aria-label={isMapExpanded ? 'Restore header and footer' : 'Expand map'} aria-pressed={isMapExpanded}
@@ -511,6 +427,7 @@ export default function App() {
                 <MapSidebar
                   properties={atlasProperties}
                   filter={filter}
+                  userName={currentUser.name}
                   onFilterChange={handleFilterChange}
                   onSelectProperty={id => setSelectedPropertyId(id)}
                   onOpenAddProperty={() => setShowAddPropertyModal(true)}
@@ -558,6 +475,7 @@ export default function App() {
           <PropertyDirectory
             onUpdateMember={handleUpdateMember}
             properties={atlasProperties}
+            filter={filter} onFilterChange={handleFilterChange} userName={currentUser.name}
             onSelectProperty={id => setSelectedPropertyId(id)}
             onNavigateToMap={() => setCurrentView('map')}
             onOpenAddProperty={() => setShowAddPropertyModal(true)}
